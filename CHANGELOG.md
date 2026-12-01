@@ -8,6 +8,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Refuse resolved Semgrep policy binding for symlinked subject directories or
+  ancestors. Outside directory aliases can hide a real Git root from lexical
+  ancestry checks; clean reports now remain indeterminate under the existing
+  advisory/fail-closed policy. Scanner selection and finding severity are unchanged.
+
 - Bind Gitleaks and supported local Semgrep policy sources to hashed, bounded
   before/after observations. Unresolved policy selection and changed inputs
   cannot produce a clean pass; existing finding severity is preserved. Complex

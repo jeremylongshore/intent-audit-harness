@@ -167,6 +167,13 @@ def capture_policy(tool, repo, executable, environment):
         read(repo / ".gitleaksignore", optional=True)
     elif tool == "semgrep":
         selector = "env-rules" if environment.get("SEMGREP_RULES") else "unspecified"
+        # cwd follows directory aliases, while lexical parents can hide a real
+        # Git root. This subset does not bind aliased subject ancestry.
+        try:
+            if repo.resolve(strict=True) != repo:
+                reasons.add("subject-alias-unresolved")
+        except (OSError, RuntimeError):
+            reasons.add("subject-path-unresolved")
         if any(key.startswith("GIT_") or (key.startswith("SEMGREP_") and key != "SEMGREP_RULES")
                for key in environment):
             reasons.add("environment-targeting-unresolved")

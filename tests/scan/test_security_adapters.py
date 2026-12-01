@@ -77,7 +77,7 @@ class SecurityAdapters(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="harness-scanner-contract-")
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
         self.repo = self.root / "repo"
         self.repo.mkdir()
         (self.repo / ".semgrepignore").write_text("")
@@ -134,6 +134,33 @@ class SecurityAdapters(unittest.TestCase):
         self.assertEqual(row["result"], "FAIL")
         self.assertEqual(row["failure_mode"], "scan:semgrep-policy-drift")
         self.assertEqual(row["metadata"]["policy_binding"]["reasons"], ["policy-drift"])
+
+    def test_subject_alias_cannot_make_git_targeting_a_clean_pass(self):
+        checkout = self.root / "checkout"
+        checkout.mkdir()
+        subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+        original_repo = self.repo
+        for ancestor in (False, True):
+            target = checkout / ("ancestor-target" if ancestor else "direct-target")
+            target.mkdir()
+            physical = target / "nested" if ancestor else target
+            physical.mkdir(exist_ok=True)
+            (physical / ".semgrepignore").write_text("")
+            alias = self.root / f"outside-alias-{ancestor}"
+            alias.symlink_to(target, target_is_directory=True)
+            self.repo = alias / "nested" if ancestor else alias
+            try:
+                for flags, expected in ((("--fail-closed",), "FAIL"), ((), "ADVISORY")):
+                    with self.subTest(ancestor=ancestor, required=bool(flags)):
+                        result, row = self.scan("semgrep", flags=flags)
+                        self.assertEqual(row["result"], expected)
+                        self.assertEqual(result.returncode, 1 if flags else 0)
+                        binding = row["metadata"]["policy_binding"]
+                        self.assertEqual(binding["status"], "unresolved")
+                        self.assertIn("subject-alias-unresolved", binding["reasons"])
+                        self.assertTrue(row["metadata"]["indeterminate"])
+            finally:
+                self.repo = original_repo
 
     def test_relative_path_selection_matches_child_cwd_and_bound_executable(self):
         tools = self.repo / "tools"

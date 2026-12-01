@@ -74,7 +74,11 @@ absolute path or explicit `./` or `../` relative path. Bare selectors remain
 unresolved even if a same-named local file exists. The subject must have
 an explicit root `.semgrepignore`. Rule directory enumeration and ignore
 inspection are each capped at 10,000 entries. **Ordinary Git checkouts remain unresolved**, including a subject below an
-ancestor Git root. Git-related environment overrides and other `SEMGREP_*`
+ancestor Git root. A symlink at the subject directory or in its ancestry also
+leaves binding unresolved, including aliases to subdirectories of a Git checkout.
+The adapter compares physical and lexical subject paths for this refusal; it
+does not change the scanner cwd or claim race-proof directory custody.
+Git-related environment overrides and other `SEMGREP_*`
 settings beyond the supported rules selector also remain unresolved. Git
 targeting, nested ignore files,
 `:include` directives, symlinked target directories, implicit ignore defaults,
