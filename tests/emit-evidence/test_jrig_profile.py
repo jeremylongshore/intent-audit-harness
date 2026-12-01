@@ -26,7 +26,8 @@ def pack(signed):
 class ProfileBinding(unittest.TestCase):
     def setUp(self):
         self.metadata = {
-            "skill": {"name": "audit-tests"},
+            "skill": {"name": "audit-tests", "snapshot_sha256": PROOF["SKILL_SNAPSHOT"]},
+            "selected_grader": {"grader_snapshot_sha256": PROOF["GRADER"]},
             "provider": "minimax",
             "model": "MiniMax-M3",
             "promotion_eligible": True,
@@ -94,6 +95,8 @@ class ProfileBinding(unittest.TestCase):
         for field, value in [
             ("promotion_eligible", False),
             ("model", "another-model"),
+            ("selected_grader", {"grader_snapshot_sha256": "sha256:" + "0" * 64}),
+            ("skill", {"name": "audit-tests", "snapshot_sha256": "sha256:" + "0" * 64}),
             ("execution_capability_profile", {"id": "text-only-v1", "sha256": "0" * 64}),
             ("regression", {"enabled": True, "result": "no-regressions", "baseline_sha256": "sha256:" + "0" * 64}),
         ]:

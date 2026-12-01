@@ -8,6 +8,8 @@ from pathlib import Path
 
 GATE = "audit-tests"
 SOURCE = "83885385e4adb6eeec568f8ff7e009112201210d"
+SKILL_SNAPSHOT = "sha256:b09919af9b28efa153e2a3cb2fd81b1fb0d819b8860654e789646805f200f4fa"
+GRADER = "sha256:71af6fceebdf49d3889dadbdf2bc0c1d490da4d33cad098acd8858ebe0ae4d98"
 SPEC = "sha256:903555ec7e0e7d80db9f18076b50b8b9184a2f0a2b438859d15c9f8757428220"
 PROFILE = {"id": "text-only-v1", "sha256": "sha256:d3e6e3e8a9ca463c6108025dfe75f49ca240d899a3e8f17b4259f339b1ee205f"}
 # Ground-truth GitHub-hosted calibration run 46749666429, attempt 1. Hash the unmodified prior.statements.json.
@@ -46,6 +48,8 @@ def verify(envelope, rich_bytes):
         and predicate["gate_decision"] == raw["predicate"]["gate_decision"] == "pass"
         and predicate["commit_sha"] == raw["predicate"]["commit_sha"] == SOURCE
         and metadata["skill"]["name"] == GATE
+        and metadata["skill"]["snapshot_sha256"] == SKILL_SNAPSHOT
+        and metadata["selected_grader"]["grader_snapshot_sha256"] == GRADER
         and predicate["policy_hash"] == SPEC
         and metadata["provider"] == "minimax"
         and metadata["model"] == "MiniMax-M3"
