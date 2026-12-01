@@ -15,6 +15,17 @@ FAKE = r'''#!/usr/bin/python3
 import json, os, pathlib, sys
 tool = pathlib.Path(sys.argv[0]).name
 mode = os.environ.get("SCANNER_FIXTURE_MODE", "clean")
+def emit_report(payload):
+    if tool == "gitleaks":
+        target = pathlib.Path(sys.argv[sys.argv.index("--report-path") + 1])
+        pathlib.Path(os.environ["SCANNER_REPORT_RECORD"]).write_text(str(target))
+        if mode == "missing-report":
+            print("[]")  # stdout must not substitute for the requested file
+            return
+        target.write_text(payload)
+        print("scanner progress SYNTHETIC-SCANNER-SECRET-CANARY")
+    else:
+        print(payload)
 if "--version" in sys.argv or sys.argv[1:2] == ["version"]:
     version = "[not provided]" if mode == "unversioned" else "1.2.3-fixture"
     if tool == "syft":
@@ -29,19 +40,20 @@ if mode == "fatal-one":
     print("SYNTHETIC-SCANNER-SECRET-CANARY", file=sys.stderr)
     sys.exit(1)
 if mode == "invalid":
-    print("not-json SYNTHETIC-SCANNER-SECRET-CANARY")
+    emit_report("not-json SYNTHETIC-SCANNER-SECRET-CANARY")
     sys.exit(0)
 if mode == "wrong-shape":
-    print("{}")
+    emit_report("{}")
     sys.exit(0)
 if mode == "oversized":
-    print(" " * (16 * 1024 * 1024) + "[]")
+    emit_report(" " * (16 * 1024 * 1024) + "[]")
     sys.exit(0)
 if tool == "gitleaks":
-    rows = [] if mode == "clean" else [{"RuleID": "test-rule", "File": "fixture.txt", "StartLine": 1,
+    rows = [] if mode in ("clean", "missing-report") else [{"RuleID": "test-rule", "File": "fixture.txt",
+                                      "StartLine": 1,
                                       "Secret": "SYNTHETIC-SCANNER-SECRET-CANARY",
                                       "Match": "SYNTHETIC-SCANNER-SECRET-CANARY"}]
-    print(json.dumps(rows))
+    emit_report(json.dumps(rows))
     if mode == "disagreement":
         sys.exit(0)
     sys.exit(0 if not rows else int(sys.argv[sys.argv.index("--exit-code") + 1]) if "--exit-code" in sys.argv else 1)
@@ -79,7 +91,8 @@ class SecurityAdapters(unittest.TestCase):
             "enforcement": enforcement, "applicability": applicability,
         }]}))
         env = dict(os.environ, PATH=str(self.bin) if present else str(self.root / "missing"),
-                   AUDIT_HARNESS_DISABLE="0", SCANNER_FIXTURE_MODE=mode)
+                   AUDIT_HARNESS_DISABLE="0", SCANNER_FIXTURE_MODE=mode,
+                   SCANNER_REPORT_RECORD=str(self.root / "report-path.txt"))
         result = subprocess.run([sys.executable, str(SCAN), str(self.repo), "--profile", str(profile), *flags],
                                 env=env, capture_output=True, text=True, timeout=15)
         self.assertNotIn(CANARY, result.stdout + result.stderr)
@@ -93,6 +106,34 @@ class SecurityAdapters(unittest.TestCase):
                 self.assertEqual(result.returncode, 1)
                 self.assertEqual(row["result"], "FAIL")
                 self.assertTrue(row["metadata"]["indeterminate"])
+
+    def test_gitleaks_file_report_accepts_clean_and_findings_without_subject_writes(self):
+        for mode, verdict in (("clean", "PASS"), ("findings", "FAIL")):
+            with self.subTest(mode=mode):
+                before = sorted(self.repo.iterdir())
+                result, row = self.scan("gitleaks", mode, ("--fail-closed",))
+                self.assertEqual(row["result"], verdict)
+                self.assertFalse(row["metadata"].get("indeterminate", False))
+                self.assertEqual(result.returncode, 0 if mode == "clean" else 1)
+                self.assertEqual(sorted(self.repo.iterdir()), before)
+                self.assertFalse((self.repo / "-").exists())
+                self.assertNotIn(str(self.root), json.dumps(row))
+                report = Path((self.root / "report-path.txt").read_text())
+                self.assertTrue(report.is_absolute())
+                self.assertFalse(report.is_relative_to(self.repo))
+                self.assertFalse(report.parent.exists())
+                self.assertNotIn(str(report), json.dumps(row))
+
+    def test_gitleaks_file_report_missing_or_invalid_is_not_stdout_fallback(self):
+        for mode in ("missing-report", "invalid", "wrong-shape", "oversized", "disagreement", "fatal-one"):
+            with self.subTest(mode=mode):
+                result, row = self.scan("gitleaks", mode, ("--fail-closed",))
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(row["result"], "FAIL")
+                self.assertTrue(row["metadata"]["indeterminate"])
+                if mode != "fatal-one":
+                    report = Path((self.root / "report-path.txt").read_text())
+                    self.assertFalse(report.parent.exists())
 
     def test_missing_default_or_recommended_scanner_stays_advisory(self):
         for flags, applicability in (((), "required"), (("--fail-closed",), "recommended")):
