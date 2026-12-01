@@ -282,6 +282,12 @@ else
   fail "security adapter CLI contracts"
 fi
 
+if python3 "$ROOT/tests/scan/test_scanner_policy.py"; then
+  pass "scanner policy closure and unresolved controls"
+else
+  fail "scanner policy closure controls"
+fi
+
 echo ""
 echo "scan suite: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

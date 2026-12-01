@@ -65,6 +65,23 @@ fi
 
 H="$CONSUMER/.audit-harness"
 
+# A vendored scanner must import sibling policy support without the source
+# checkout or PYTHONPATH and without creating bytecode in the subject tree.
+cat > "$TMP/scan-profile.json" <<'JSON'
+{"subject":{"commit_sha":"fixture"},"gates":[{"gate_id":"audit-harness:ci:gitleaks","tool":"gitleaks","dimension":"security","applicability":"waived"}]}
+JSON
+if (cd "$TMP" && python3 -I "$H/scripts/scan.py" "$CONSUMER" --profile "$TMP/scan-profile.json" > "$TMP/installed-scan.json") \
+   && python3 - "$TMP/installed-scan.json" <<'PYCODE'
+import json, sys
+rows = json.load(open(sys.argv[1]))
+assert len(rows) == 1 and rows[0]["result"] == "NOT_APPLICABLE"
+PYCODE
+then
+  if [ -f "$H/scripts/scanner_policy.py" ] && [ ! -e "$H/scripts/__pycache__" ]; then
+    pass "installed scanner imports policy helper in isolation without bytecode writes"
+  else fail "installed scanner helper missing or import wrote bytecode"; fi
+else fail "installed scanner import/invocation"; fi
+
 # README links into docs/ must resolve in the installed consumer, not just in
 # the upstream checkout. Compare the complete release-selected documentation.
 if diff -r "$ROOT/docs" "$H/docs" >/dev/null 2>&1; then

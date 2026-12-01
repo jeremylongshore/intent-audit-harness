@@ -33,6 +33,8 @@ if "--version" in sys.argv or sys.argv[1:2] == ["version"]:
     else:
         print(tool + " " + version)
     sys.exit(0)
+if mode in ("policy-drift", "policy-drift-findings"):
+    pathlib.Path(os.environ["SEMGREP_RULES"]).write_text("rules: [changed]")
 if mode == "crash":
     print("SYNTHETIC-SCANNER-SECRET-CANARY", file=sys.stderr)
     sys.exit(2)
@@ -59,7 +61,8 @@ if tool == "gitleaks":
     sys.exit(0 if not rows else int(sys.argv[sys.argv.index("--exit-code") + 1]) if "--exit-code" in sys.argv else 1)
 if tool == "semgrep":
     rows = [{"check_id": "test-rule", "path": "fixture.py", "start": {"line": 1},
-             "extra": {"lines": "SYNTHETIC-SCANNER-SECRET-CANARY"}}] if mode in ("findings", "disagreement") else []
+             "extra": {"lines": "SYNTHETIC-SCANNER-SECRET-CANARY"}}] if mode in (
+                 "findings", "disagreement", "policy-drift-findings") else []
     errors = [{"type": "ParseError", "message": "SYNTHETIC-SCANNER-SECRET-CANARY"}] if mode == "partial" else []
     print(json.dumps({"results": rows, "errors": errors, "version": "1.2.3-fixture"}))
     sys.exit(1 if rows and mode != "disagreement" else 0)
@@ -77,6 +80,9 @@ class SecurityAdapters(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.repo = self.root / "repo"
         self.repo.mkdir()
+        (self.repo / ".semgrepignore").write_text("")
+        self.rules = self.root / "rules.yaml"
+        self.rules.write_text("rules: []\n")
         self.bin = self.root / "bin"
         self.bin.mkdir()
         for tool in ("gitleaks", "semgrep", "syft"):
@@ -84,20 +90,70 @@ class SecurityAdapters(unittest.TestCase):
             executable.write_text(FAKE)
             executable.chmod(0o755)
 
-    def scan(self, tool, mode="clean", flags=(), applicability="required", present=True, enforcement="advisory"):
+    def scan(self, tool, mode="clean", flags=(), applicability="required", present=True,
+             enforcement="advisory", environment=None):
         profile = self.root / "profile.json"
         profile.write_text(json.dumps({"subject": {"commit_sha": "a" * 40}, "gates": [{
             "gate_id": "audit-harness:ci:" + (tool or "unwired"), "tool": tool, "dimension": "security",
             "enforcement": enforcement, "applicability": applicability,
         }]}))
-        env = dict(os.environ, PATH=str(self.bin) if present else str(self.root / "missing"),
+        inherited = {key: value for key, value in os.environ.items()
+                     if not key.startswith(("GIT_", "SEMGREP_", "GITLEAKS_"))}
+        env = dict(inherited, PATH=str(self.bin) if present else str(self.root / "missing"),
                    AUDIT_HARNESS_DISABLE="0", SCANNER_FIXTURE_MODE=mode,
-                   SCANNER_REPORT_RECORD=str(self.root / "report-path.txt"))
+                   SCANNER_REPORT_RECORD=str(self.root / "report-path.txt"),
+                   SEMGREP_RULES=str(self.rules))
+        env.update(environment or {})
         result = subprocess.run([sys.executable, str(SCAN), str(self.repo), "--profile", str(profile), *flags],
                                 env=env, capture_output=True, text=True, timeout=15)
         self.assertNotIn(CANARY, result.stdout + result.stderr)
         self.assertIn(result.returncode, (0, 1), result.stderr)
         return result, json.loads(result.stdout)[0]
+
+    def test_unresolved_policy_cannot_claim_clean_required_or_optional(self):
+        for flags, expected in ((("--fail-closed",), "FAIL"), ((), "ADVISORY")):
+            result, row = self.scan("semgrep", flags=flags, environment={"SEMGREP_RULES": "auto"})
+            self.assertEqual(row["result"], expected)
+            self.assertTrue(row["metadata"]["indeterminate"])
+            self.assertEqual(row["metadata"]["policy_binding"]["status"], "unresolved")
+            self.assertEqual(result.returncode, 1 if flags else 0)
+
+    def test_unresolved_policy_preserves_real_findings_severity(self):
+        _, row = self.scan("semgrep", "findings", environment={"SEMGREP_RULES": "auto"})
+        self.assertEqual(row["result"], "ADVISORY")
+        self.assertEqual(row["advisory_severity"], "error")
+        self.assertEqual(row["metadata"]["finding_count"], 1)
+        self.assertEqual(row["metadata"]["policy_binding"]["status"], "unresolved")
+        _, row = self.scan("semgrep", "findings", ("--fail-closed",),
+                           environment={"SEMGREP_RULES": "auto"})
+        self.assertEqual(row["result"], "FAIL")
+        self.assertEqual(row["failure_mode"], "scan:semgrep-findings")
+
+    def test_policy_drift_refuses_clean_report(self):
+        _, row = self.scan("semgrep", "policy-drift", ("--fail-closed",))
+        self.assertEqual(row["result"], "FAIL")
+        self.assertEqual(row["failure_mode"], "scan:semgrep-policy-drift")
+        self.assertEqual(row["metadata"]["policy_binding"]["reasons"], ["policy-drift"])
+
+    def test_relative_path_selection_matches_child_cwd_and_bound_executable(self):
+        tools = self.repo / "tools"
+        tools.mkdir()
+        executable = tools / "semgrep"
+        executable.write_text(FAKE)
+        executable.chmod(0o755)
+        result, row = self.scan("semgrep", flags=("--fail-closed",), environment={"PATH": "./tools"})
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(row["result"], "PASS")
+        sources = row["metadata"]["policy_binding"]["sources"]
+        self.assertIn("sha256:" + hashlib.sha256(FAKE.encode()).hexdigest(),
+                      [source["bytes_hash"] for source in sources if source["kind"] == "executable"])
+
+    def test_policy_drift_preserves_findings(self):
+        _, row = self.scan("semgrep", "policy-drift-findings", ("--fail-closed",))
+        self.assertEqual(row["result"], "FAIL")
+        self.assertEqual(row["failure_mode"], "scan:semgrep-findings")
+        self.assertEqual(row["metadata"]["finding_count"], 1)
+        self.assertEqual(row["metadata"]["policy_binding"]["status"], "unresolved")
 
     def test_required_missing_scanners_fail_closed(self):
         for tool in ("gitleaks", "semgrep", "syft"):

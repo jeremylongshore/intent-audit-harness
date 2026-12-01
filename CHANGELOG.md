@@ -8,6 +8,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Bind Gitleaks and supported local Semgrep policy sources to hashed, bounded
+  before/after observations. Unresolved policy selection and changed inputs
+  cannot produce a clean pass; existing finding severity is preserved. Complex
+  Semgrep targeting remains explicitly unresolved rather than implying full
+  scanner configuration identity. No scanner rules are selected or provisioned.
+
 - Capture Gitleaks JSON in an exclusively owned temporary directory outside the
   audited repository instead of depending on stdout report-path support. Ignore
   scanner progress output, bound report reads to 16 MiB, and refuse missing,
