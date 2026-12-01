@@ -46,7 +46,9 @@ from datetime import datetime, timezone
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True
 import classify as C  # noqa: E402
+from scanner_policy import capture_policy  # noqa: E402
 
 EMPTY_SHA = "sha256:" + hashlib.sha256(b"").hexdigest()
 SCAN_DIMENSIONS = {"security", "hygiene", "skill-quality"}
@@ -510,7 +512,7 @@ def preserve_sbom(repo, output, payload):
     return target.as_uri()
 
 
-def run_gitleaks(argv, repo):
+def run_gitleaks(argv, repo, environment=None):
     """Capture a file report without relying on version-specific stdout support.
 
     The stable command template is evidence; the private temporary path is not.
@@ -526,7 +528,7 @@ def run_gitleaks(argv, repo):
     with tempfile.TemporaryDirectory(prefix="audit-harness-gitleaks-", dir=temporary_root) as directory:
         report_path = os.path.join(directory, "report.json")
         command = [*argv[:-1], report_path]
-        proc = subprocess.run(command, cwd=repo, capture_output=True, timeout=300)
+        proc = subprocess.run(command, cwd=repo, env=environment, capture_output=True, timeout=300)
         if proc.returncode not in (0, 10):
             return proc, b""
         fd = os.open(report_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
@@ -540,6 +542,14 @@ def run_gitleaks(argv, repo):
                 raise OverflowError("report too large")
             payload = report.read(SECURITY_REPORT_LIMIT + 1)
         return proc, payload
+
+
+def security_executable(tool, repo, environment):
+    # exec searches relative PATH entries after chdir(cwd=repo). Resolve that
+    # same selection before hashing it; parent-cwd shutil.which would disagree.
+    search = os.pathsep.join(os.path.abspath(os.path.join(repo, part))
+                             for part in environment.get("PATH", os.defpath).split(os.pathsep))
+    return shutil.which(tool, path=search)
 
 
 def run_security_tool(tool, repo, gate, commit_sha, runner, strict, fail_closed, sbom_output):
@@ -564,12 +574,20 @@ def run_security_tool(tool, repo, gate, commit_sha, runner, strict, fail_closed,
         return make_row(gate["gate_id"], "NOT_APPLICABLE", policy_hash=policy_hash,
                         input_hash=EMPTY_SHA, commit_sha=commit_sha, runner=runner,
                         metadata=dict(metadata, reason="profile explicitly waives this gate"))
-    if shutil.which(tool) is None:
+    environment = dict(os.environ)
+    executable = security_executable(tool, repo, environment)
+    if executable is None:
         return unavailable("unavailable", "scanner is not on PATH")
+    argv = [executable, *argv[1:]]
+    binding = capture_policy(tool, repo, executable, environment) if tool != "syft" else None
+    if binding is not None:
+        metadata["policy_binding"] = binding
+        policy_hash = sha256_str(policy_hash + json.dumps(binding, sort_keys=True))
     try:
         version_args = {"gitleaks": [tool, "version"], "syft": [tool, "version", "--output", "json"],
                         "semgrep": [tool, "--version"]}[tool]
-        version = subprocess.run(version_args, cwd=repo, capture_output=True, text=True, timeout=15)
+        version_args[0] = executable
+        version = subprocess.run(version_args, cwd=repo, env=environment, capture_output=True, text=True, timeout=15)
         # Never copy arbitrary scanner stdout/stderr into a public evidence row.
         candidate = version.stdout[:4096].strip()
         if tool == "syft":
@@ -583,9 +601,9 @@ def run_security_tool(tool, repo, gate, commit_sha, runner, strict, fail_closed,
                              candidate)
         metadata["tool_version"] = match.group(1) if match and version.returncode == 0 else "unknown"
         if tool == "gitleaks":
-            proc, report_bytes = run_gitleaks(argv, repo)
+            proc, report_bytes = run_gitleaks(argv, repo, environment)
         else:
-            proc = subprocess.run(argv, cwd=repo, capture_output=True, timeout=300)
+            proc = subprocess.run(argv, cwd=repo, env=environment, capture_output=True, timeout=300)
             report_bytes = proc.stdout
     except subprocess.TimeoutExpired:
         return unavailable("timeout", "scanner exceeded its execution deadline")
@@ -647,6 +665,16 @@ def run_security_tool(tool, repo, gate, commit_sha, runner, strict, fail_closed,
             return unavailable("incomplete-report", "Semgrep reported incomplete analysis")
     if not valid or bool(findings) != (proc.returncode != 0):
         return unavailable("invalid-report", "machine report shape or exit/result agreement is invalid")
+    if binding is not None:
+        after_environment = dict(os.environ)
+        after = capture_policy(tool, repo, security_executable(tool, repo, after_environment), after_environment)
+        if binding != after:
+            metadata["policy_binding"] = dict(binding, status="unresolved", reasons=["policy-drift"])
+            metadata["policy_binding_after_hash"] = sha256_str(json.dumps(after, sort_keys=True))
+            if not findings:
+                return unavailable("policy-drift", "scanner policy inputs changed during measurement")
+        if binding["status"] != "resolved" and not findings:
+            return unavailable("policy-unresolved", "effective scanner policy could not be bound")
     metadata.update({"finding_count": len(findings),
                      "measurement_status": "findings" if findings else "clean"})
     should_fail = bool(findings) and (strict or enforcement == "blocking" or required)

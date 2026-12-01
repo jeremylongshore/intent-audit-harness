@@ -36,6 +36,69 @@ larger than 16 MiB are refused. The execution deadline is 300 seconds. A local
 tool build without version metadata reports `unknown`; the adapter does not
 substitute compiler or SBOM schema versions.
 
+## Bind scanner policy inputs
+
+Gitleaks and Semgrep rows include `metadata.policy_binding`, a
+`scanner-policy-binding/v1` manifest. Its source records contain kind codes,
+selector hashes and byte hashes; configuration values, environment names/values
+and filesystem paths are not copied into the manifest. Hashes are not a confidentiality
+guarantee: someone who knows a candidate value can test it by dictionary
+confirmation. The hash of the whole
+inherited environment is included, so unrelated environment changes can also
+change the policy identity. `policy_hash` binds this manifest in addition to the
+existing adapter command and enforcement settings. Syft is outside this policy
+binding contract.
+
+The adapter observes policy inputs before and after the scan. It invokes the
+selected executable by its resolved PATH selection with the captured environment.
+Its file bytes are hashed separately (128 MiB maximum); this identifies the
+launcher, not an entire interpreter/package installation. Configuration reads
+require regular leaves and refuse symlinks, unstable reads, more than 256 source
+records, more than 1 MiB per file or more than 4 MiB of configuration bytes.
+These are check-based observations, not an atomic filesystem snapshot or a
+sandbox against a concurrent writer that restores bytes between observations.
+
+Supported Gitleaks selection follows its existing precedence:
+`GITLEAKS_CONFIG`, inline `GITLEAKS_CONFIG_TOML`, target `.gitleaks.toml`, then
+binary-embedded defaults. The harness adds no configuration flag. It binds the
+effective TOML bytes, cwd-relative `extend.path` dependencies (at most two
+extension levels), the selected executable for embedded defaults, and presence
+or bytes of root `.gitleaksignore`. Python without `tomllib`, malformed or missing
+configuration, alternate extension-key case/dotted grammar, unsupported
+extension structure and dependency limits leave the
+binding unresolved. This does not validate rules or replace Gitleaks' parser.
+
+Supported Semgrep binding is intentionally narrower: `SEMGREP_RULES` must name
+an existing local file or directory of `.yaml`/`.yml` rules, using an
+absolute path or explicit `./` or `../` relative path. Bare selectors remain
+unresolved even if a same-named local file exists. The subject must have
+an explicit root `.semgrepignore`. Rule directory enumeration and ignore
+inspection are each capped at 10,000 entries. **Ordinary Git checkouts remain unresolved**, including a subject below an
+ancestor Git root. Git-related environment overrides and other `SEMGREP_*`
+settings beyond the supported rules selector also remain unresolved. Git
+targeting, nested ignore files,
+`:include` directives, symlinked target directories, implicit ignore defaults,
+unspecified rules, remote URLs, registry selectors and `auto` remain unresolved.
+The harness does not silently choose local rules or enable remote downloads.
+Semgrep selection differs by version: current upstream CLI defaults unspecified
+rules to `auto`, which it rejects with metrics disabled. Hashing a presumed
+`.semgrep.yml` would not establish what this command ran.
+
+An unresolved or changed binding cannot produce a clean `PASS`: a clean report
+becomes an indeterminate advisory, or `FAIL` when the gate is required under
+`--fail-closed`. Valid findings retain their existing finding count and severity,
+even when binding is unresolved; they do not establish a complete policy scan.
+Policy drift is recorded as unresolved and the post-scan manifest hash is retained.
+No report text, raw rules or environment values are emitted. Source suppression
+comments and historical Git scan contents remain subject inputs, not a claim of
+complete source/input identity (`input_hash` for these adapters is unchanged).
+
+Primary selection references: [Gitleaks configuration and extensions](https://github.com/gitleaks/gitleaks#configuration),
+[Semgrep CLI selection](https://github.com/semgrep/semgrep/blob/develop/src/osemgrep/cli_scan/Scan_CLI.ml),
+and [Semgrep ignore sources](https://docs.semgrep.dev/semgrepignore-v2-reference).
+The fake-scanner tests verify harness behavior; they do not certify an installed
+Gitleaks or Semgrep version.
+
 ## Preserve a Syft SBOM
 
 Create an output directory outside the audited repository, then pass its path:
