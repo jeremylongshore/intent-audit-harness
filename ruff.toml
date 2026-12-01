@@ -32,3 +32,9 @@ extend-exclude = [
 # check confirmed zero new findings on our codebase. Ratchet up further
 # (I import order, UP pyupgrade, etc.) in a future ratchet bead.
 select = ["B", "E", "F"]
+
+[lint.per-file-ignores]
+# Vendored byte-for-byte from the marketplace (hash-pinned in
+# schemas/conform/shared-validators/skill-production.json); its bytes cannot be
+# reformatted here without breaking the pin. Remove once upstream wraps the line.
+"scripts/skill_production_gate.py" = ["E501"]

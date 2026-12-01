@@ -335,9 +335,10 @@ installable; this does not add files to previously published releases.
 
 ### Shared deterministic checks
 
-`audit-harness conform . --shared-validators` adds an opt-in, pinned agent
-body/tool-list consistency check. Static errors and warnings remain distinct;
-these lexical findings do not establish runtime tool invocation or denial.
+`audit-harness conform . --shared-validators` adds pinned agent body/tool-list
+consistency and skill production checks. These static findings do not establish
+runtime tool invocation, denial or authentication correctness. Skill checks retain
+the source's standard-tier warnings; `--tier marketplace` selects its error policy.
 See [shared validators](docs/shared-validators.md) for scope, provenance and limits.
 
 ### Published authoring conformance

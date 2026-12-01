@@ -217,6 +217,37 @@ PY_SHARED_ROWS
 then pass "fresh install: pinned shared agent checker produces strict static-policy FAIL offline"
 else fail "fresh-install shared agent checker (exit $ec)"; fi
 
+SHARED_SKILL="$TMP/shared-skill"
+mkdir -p "$SHARED_SKILL"
+cat > "$SHARED_SKILL/SKILL.md" <<'SHARED_SKILL_FIXTURE'
+---
+name: fixture-skill
+description: Validate fixture outputs. Use when checking sample artifacts.
+allowed-tools: Bash Write
+version: 1.0.0
+author: Fixture
+license: MIT
+compatibility: Local shell
+tags: [testing]
+---
+Write files.
+SHARED_SKILL_FIXTURE
+if env "${OFFLINE_ENV[@]}" "$CONSUMER/scripts/audit-harness" conform "$SHARED_SKILL" \
+    --shared-validators --tier marketplace --strict >"$TMP/shared-skill.json" 2>/dev/null; then ec=0; else ec=$?; fi
+if [ "$ec" -eq 1 ] && python3 - "$TMP/shared-skill.json" <<'PY_SHARED_SKILL_ROWS'
+import json, sys
+rows = json.load(open(sys.argv[1]))
+selected = [r for r in rows if r["metadata"].get("kind") == "skillmd"]
+assert len(selected) == 1, selected
+row = selected[0]
+assert row["result"] == "FAIL" and row["failure_mode"] == "conform:shared-validator-violation", row
+assert row["metadata"]["shared_validator"]["name"] == "skill-production", row
+assert row["metadata"]["shared_validator"]["errors"], row
+assert not row["metadata"].get("indeterminate"), row
+PY_SHARED_SKILL_ROWS
+then pass "fresh install: pinned skill checker and descriptor produce strict static-policy FAIL offline"
+else fail "fresh-install shared skill checker (exit $ec)"; fi
+
 # ---- 4: marketplace tier against the installed kernel pin ----
 if (cd "$CONSUMER" && env "${OFFLINE_ENV[@]}" scripts/audit-harness conform . --tier marketplace --strict >"$TMP/mk.json" 2>/dev/null); then
   ec=0; else ec=$?; fi
