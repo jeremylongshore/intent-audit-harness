@@ -1,6 +1,7 @@
 """Policy binding is a byte witness, not a guessed scanner configuration."""
 import importlib.util
 import json
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -16,7 +17,7 @@ class PolicyBinding(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        self.root = Path(temporary.name).resolve()
         self.executable = self.root / "scanner"
         self.executable.write_bytes(b"synthetic scanner")
         self.repo = self.root / "repo"
@@ -127,6 +128,29 @@ class PolicyBinding(unittest.TestCase):
         self.assertEqual(result["status"], "unresolved")
         self.assertIn("unreadable-directory", result["reasons"])
         self.assertNotIn("private diagnostic", json.dumps(result))
+
+    def test_subject_directory_aliases_are_explicitly_unresolved(self):
+        rules = self.root / "rules.yaml"
+        rules.write_text("rules: []")
+        for git in (False, True):
+            checkout = self.root / ("git-checkout" if git else "plain-directory")
+            checkout.mkdir()
+            if git:
+                subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+            for ancestor in (False, True):
+                with self.subTest(git=git, ancestor=ancestor):
+                    target = checkout / ("ancestor-target" if ancestor else "direct-target")
+                    target.mkdir()
+                    physical = target / "nested" if ancestor else target
+                    physical.mkdir(exist_ok=True)
+                    (physical / ".semgrepignore").write_text("")
+                    alias = self.root / f"alias-{git}-{ancestor}"
+                    alias.symlink_to(target, target_is_directory=True)
+                    subject = alias / "nested" if ancestor else alias
+                    result = POLICY.capture_policy("semgrep", subject, self.executable,
+                                                   {"SEMGREP_RULES": str(rules)})
+                    self.assertEqual(result["status"], "unresolved")
+                    self.assertIn("subject-alias-unresolved", result["reasons"])
 
     def test_ancestor_git_and_external_git_environment_are_unresolved(self):
         rules = self.root / "rules.yaml"
