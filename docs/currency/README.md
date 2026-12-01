@@ -121,6 +121,40 @@ for case in record["counterexamples"]:
 PYTHON
 ```
 
+## Feed identity correction (2026-11-30)
+
+[The feed comparison](feed-identity-comparison-2026-11-30.json) corrects the
+meaning of three October digest matches. The fixed Lab extractor selects the
+first matching `<id>` element including XML tags and its trailing newline.
+That is the outer feed identity, not the first release or commit entry. Skills
+concatenates one such element from each of two feeds. A stable feed identity
+cannot establish release freshness.
+
+The separately identified retained Claude body contains entry v2.1.286; the
+October record reports v2.1.310, yet both report the same projection digest.
+The October skills and Claude raw captures are unavailable; older retained
+bodies do not replace them. The retained MCP body matches the October raw-body
+digest. No pin value, check date, poll window, schema contract or extractor
+changes in this correction. The prior first-entry values remain observations,
+separate from the feed-identity projection hashes.
+
+Reproduce the recorded selected-element hashes offline (this does not recreate
+complete historical feeds or independently authenticate their capture):
+
+```bash
+python3 - <<'PYTHON'
+import hashlib
+import json
+from pathlib import Path
+
+record = json.loads(Path("docs/currency/feed-identity-comparison-2026-11-30.json").read_text())
+for row in record["identities"]:
+    payload = "".join(element + "\n" for element in row["selected_feed_elements"])
+    assert hashlib.sha256(payload.encode()).hexdigest() == row["projection_sha256"]
+    print(row["identity"] + ": historical feed identity only")
+PYTHON
+```
+
 ## Release classification
 
 The changed default text is a **major** CLI change under [SEMVER.md](../../SEMVER.md).
