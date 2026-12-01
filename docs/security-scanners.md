@@ -21,7 +21,14 @@ vulnerability. Existing OSV severity/exposure rules remain documented in
 [dependency scanning](dependency-scanning.md).
 
 The Gitleaks adapter sets `--exit-code 10` because its default exit 1 also
-represents errors. It requests a redacted JSON report. Semgrep runs with JSON,
+represents errors. It requests a redacted JSON report in a private temporary
+directory outside the audited repository and removes that directory after the
+attempt. The adapter reads that bounded regular file; stdout is not a report
+fallback. This avoids depending on version-specific `--report-path -` support
+or creating a literal `-` file in the subject. The evidence command uses
+`<private-report>` in place of the temporary path. If the configured temporary
+directory lies inside the subject, capture refuses before creating the report.
+Semgrep runs with JSON,
 `--error`, metrics disabled and version checking disabled. Evidence rows retain
 the command, bounded version identifier, exit code and finding count; they never
 copy scanner stderr, secrets, matched source lines or rule messages. Reports

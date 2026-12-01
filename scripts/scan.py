@@ -37,6 +37,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -95,7 +96,7 @@ TOOL_CMD = {
 # findings so a failed scan can never masquerade as a measured policy result.
 SECURITY_CMD = {
     "gitleaks": ["gitleaks", "detect", "--no-banner", "--redact=100",
-                 "--exit-code", "10", "--report-format", "json", "--report-path", "-"],
+                 "--exit-code", "10", "--report-format", "json", "--report-path", "<private-report>"],
     "semgrep": ["semgrep", "scan", "--error", "--quiet", "--json",
                 "--metrics=off", "--disable-version-check"],
     "syft": ["syft", ".", "--output", "syft-json"],
@@ -509,6 +510,38 @@ def preserve_sbom(repo, output, payload):
     return target.as_uri()
 
 
+def run_gitleaks(argv, repo):
+    """Capture a file report without relying on version-specific stdout support.
+
+    The stable command template is evidence; the private temporary path is not.
+    No report (including a literal '-' on older versions) is written in the subject.
+    """
+    temporary_root = os.path.realpath(tempfile.gettempdir())
+    try:
+        inside_subject = os.path.commonpath((temporary_root, os.path.realpath(repo))) == os.path.realpath(repo)
+    except ValueError:
+        inside_subject = False  # different Windows drives cannot overlap
+    if inside_subject:
+        raise ValueError("report temporary directory is inside subject")
+    with tempfile.TemporaryDirectory(prefix="audit-harness-gitleaks-", dir=temporary_root) as directory:
+        report_path = os.path.join(directory, "report.json")
+        command = [*argv[:-1], report_path]
+        proc = subprocess.run(command, cwd=repo, capture_output=True, timeout=300)
+        if proc.returncode not in (0, 10):
+            return proc, b""
+        fd = os.open(report_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+        with os.fdopen(fd, "rb") as report:
+            info = os.fstat(report.fileno())
+            named = os.lstat(report_path)
+            if (not stat.S_ISREG(info.st_mode) or not stat.S_ISREG(named.st_mode)
+                    or info.st_nlink != 1 or (info.st_dev, info.st_ino) != (named.st_dev, named.st_ino)):
+                raise ValueError("report is not a regular single-link file")
+            if info.st_size > SECURITY_REPORT_LIMIT:
+                raise OverflowError("report too large")
+            payload = report.read(SECURITY_REPORT_LIMIT + 1)
+        return proc, payload
+
+
 def run_security_tool(tool, repo, gate, commit_sha, runner, strict, fail_closed, sbom_output):
     enforcement = gate.get("enforcement", "advisory")
     required = fail_closed and (gate.get("applicability") == "required" or enforcement == "blocking")
@@ -549,20 +582,28 @@ def run_security_tool(tool, repo, gate, commit_sha, runner, strict, fail_closed,
         match = re.fullmatch(rf"(?:{re.escape(tool)}\s+)?v?(\d+\.\d+(?:\.\d+)?(?:[-+][A-Za-z0-9.-]+)?)",
                              candidate)
         metadata["tool_version"] = match.group(1) if match and version.returncode == 0 else "unknown"
-        proc = subprocess.run(argv, cwd=repo, capture_output=True, timeout=300)
+        if tool == "gitleaks":
+            proc, report_bytes = run_gitleaks(argv, repo)
+        else:
+            proc = subprocess.run(argv, cwd=repo, capture_output=True, timeout=300)
+            report_bytes = proc.stdout
     except subprocess.TimeoutExpired:
         return unavailable("timeout", "scanner exceeded its execution deadline")
     except (OSError, UnicodeError):
         return unavailable("execution-error", "scanner could not be executed")
+    except OverflowError:
+        return unavailable("report-too-large", "machine report exceeds the 16 MiB evidence limit")
+    except ValueError:
+        return unavailable("invalid-report", "scanner report could not be captured safely")
 
     metadata["scanner_exit_code"] = proc.returncode
     accepted_codes = {"gitleaks": (0, 10), "semgrep": (0, 1), "syft": (0,)}[tool]
     if proc.returncode not in accepted_codes:
         return unavailable("execution-error", "scanner returned an operational exit code")
-    if len(proc.stdout) > SECURITY_REPORT_LIMIT:
+    if len(report_bytes) > SECURITY_REPORT_LIMIT:
         return unavailable("report-too-large", "machine report exceeds the 16 MiB evidence limit")
     try:
-        report = json.loads(proc.stdout)
+        report = json.loads(report_bytes)
     except (json.JSONDecodeError, UnicodeError):
         return unavailable("invalid-report", "scanner did not return valid JSON")
 

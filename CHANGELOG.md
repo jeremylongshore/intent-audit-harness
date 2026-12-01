@@ -6,6 +6,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Capture Gitleaks JSON in an exclusively owned temporary directory outside the
+  audited repository instead of depending on stdout report-path support. Ignore
+  scanner progress output, bound report reads to 16 MiB, and refuse missing,
+  malformed or inconsistent reports without exposing their contents. Existing
+  finding and fail-closed policy remains unchanged.
+
 ## [3.0.0] - 2026-11-28
 
 Source preparation only: this version is not tagged or published. The current
