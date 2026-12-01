@@ -62,6 +62,13 @@ jobs:
               length == 1 and .[0].sha256 == $digest and .[0].bytes == $size
             ' "$receipt" > /dev/null
           done
+          # The producer serializes a single canonical Statement inside this array.
+          # Bind the independently verified envelope to the exact selected payload.
+          printf '[' > envelope-array.json
+          jq -er '.rows | select(length == 1) | .[0].dsseEnvelope.payload' "$signed" |
+            base64 --decode >> envelope-array.json
+          printf ']' >> envelope-array.json
+          cmp "$payload" envelope-array.json
           cp "$signed" audit-tests.signed.json
 
       - name: Authenticate signed rows and evaluate the audit-tests decision
