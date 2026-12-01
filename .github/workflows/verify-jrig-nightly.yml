@@ -18,6 +18,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
       - name: Select audit-tests evidence from the specified producer run
         env:
           GH_TOKEN: ${{ github.token }}
@@ -119,3 +123,11 @@ jobs:
           test "$VERIFIED" = verified
           test "$TRANSPARENCY" = all-inclusion
           test "$DECISION" = allow
+
+      - name: Require the reviewed execution profile and baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          gh run download "$RUN_ID" --repo jeremylongshore/j-rig-skill-binary-eval --name roster-outputs --dir raw
+          python3 ci/verify-jrig-profile.py audit-tests.signed.json raw/audit-tests.statements.json
