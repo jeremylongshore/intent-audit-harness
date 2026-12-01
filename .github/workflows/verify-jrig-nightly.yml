@@ -1,0 +1,121 @@
+name: Verify J-Rig nightly audit-tests evidence
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful J-Rig nightly migration trial run ID
+        type: string
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Select audit-tests evidence from the specified producer run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          PRODUCER: jeremylongshore/j-rig-skill-binary-eval
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          gh api "repos/$PRODUCER/actions/runs/$RUN_ID" > run.json
+          jq -e --arg repo "$PRODUCER" '
+            .head_repository.full_name == $repo and .head_branch == "main" and
+            .event == "workflow_dispatch" and .conclusion == "success" and
+            .path == ".github/workflows/nightly-skill-evals.yml"
+          ' run.json > /dev/null
+          sha=$(jq -er .head_sha run.json)
+          attempt=$(jq -er .run_attempt run.json)
+          name="rollout-signed-rows-$sha-$RUN_ID-$attempt"
+          gh run download "$RUN_ID" --repo "$PRODUCER" --name "$name" --dir evidence
+          receipt=evidence/signed-row-provenance.json
+          jq -e --arg sha "$sha" --arg repo "$PRODUCER" --arg id "$RUN_ID" --arg attempt "$attempt" '
+            .schema == "rollout-signing-migration-provenance/v1" and .state == "complete" and
+            .signing_step_outcome == "success" and .repository == $repo and
+            .workflow_ref == ($repo + "/.github/workflows/nightly-skill-evals.yml@refs/heads/main") and
+            .source_commit == $sha and .run_id == $id and .run_attempt == $attempt
+          ' "$receipt" > /dev/null
+          matches=()
+          for path in evidence/evidence-payload-*.json; do
+            [[ "$path" =~ ^evidence/evidence-payload-[0-9]+\.json$ ]] || continue
+            if jq -e 'type == "array" and length == 1 and .[0].predicate.gate_id == "jrig:ci:audit-tests"' "$path" > /dev/null; then
+              matches+=("$path")
+            fi
+          done
+          [[ ${#matches[@]} -eq 1 ]]
+          payload=${matches[0]}
+          signed=${payload%.json}.signed-rows.json
+          for path in "$payload" "$signed"; do
+            digest=$(sha256sum "$path" | cut -d' ' -f1)
+            size=$(wc -c < "$path")
+            jq -e --arg file "${path##*/}" --arg digest "$digest" --argjson size "$size" '
+              [.files[] | select(.path == $file)] |
+              length == 1 and .[0].sha256 == $digest and .[0].bytes == $size
+            ' "$receipt" > /dev/null
+          done
+          # The producer serializes a single canonical Statement inside this array.
+          # Bind the independently verified envelope to the exact selected payload.
+          printf '[' > envelope-array.json
+          jq -er '.rows | select(length == 1) | .[0].dsseEnvelope.payload' "$signed" |
+            base64 --decode >> envelope-array.json
+          printf ']' >> envelope-array.json
+          cmp "$payload" envelope-array.json
+          cp "$signed" audit-tests.signed.json
+
+      - name: Authenticate signed rows and evaluate the audit-tests decision
+        id: gate
+        uses: jeremylongshore/intent-rollout-gate@498c9756a91db2d818d91627f372a06ea2503602 # reviewed signed-row verifier snapshot
+        with:
+          bundle-path: audit-tests.signed.json
+          verification-policy-json: >-
+            {"kind":"oidc","issuer":"https://token.actions.githubusercontent.com","identity":"https://github.com/jeremylongshore/j-rig-skill-binary-eval/.github/workflows/nightly-skill-evals.yml@refs/heads/main"}
+          policy-json: >-
+            {"required_gates":["jrig:ci:audit-tests"],"forbid_decisions":["fail","error"],"advisory_blocks":true,"allow_unknown_gates":false}
+          fail-on-block: 'true'
+
+      - name: Bind the verified Fulcio leaf to the producer run
+        shell: /usr/bin/python3 {0}
+        run: |
+          import base64
+          import json
+          from pathlib import Path
+          from cryptography import x509
+
+          run = json.loads(Path("run.json").read_text())
+          row, = json.loads(Path("audit-tests.signed.json").read_text())["rows"]
+          material = row["verificationMaterial"]
+          if {"certificate", "x509CertificateChain", "publicKey"} & material.keys() != {"certificate"}:
+              raise ValueError("Expected one leaf certificate")
+          cert = x509.load_der_x509_certificate(base64.b64decode(material["certificate"]["rawBytes"], validate=True))
+          repo = "https://github.com/" + run["head_repository"]["full_name"]
+          expected = {
+              12: repo,
+              13: run["head_sha"],
+              21: f"{repo}/actions/runs/{run['id']}/attempts/{run['run_attempt']}",
+          }
+          for suffix, value in expected.items():
+              oid = x509.ObjectIdentifier(f"1.3.6.1.4.1.57264.1.{suffix}")
+              extension = cert.extensions.get_extension_for_oid(oid).value.value
+              # These three fixed GitHub claims fit DER UTF8String short-form lengths.
+              data = value.encode("utf-8")
+              if len(data) >= 128 or extension != bytes((12, len(data))) + data:
+                  raise ValueError(f"Producer certificate mismatch for {oid.dotted_string}")
+
+      - name: Require verified public inclusion
+        env:
+          VERIFIED: ${{ steps.gate.outputs.verification-status }}
+          TRANSPARENCY: ${{ steps.gate.outputs.verification-transparency }}
+          DECISION: ${{ steps.gate.outputs.decision }}
+        run: |
+          test "$VERIFIED" = verified
+          test "$TRANSPARENCY" = all-inclusion
+          test "$DECISION" = allow
