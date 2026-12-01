@@ -366,7 +366,7 @@
         "identity": "skills-releases",
         "extractor": "fetch_skills_releases_atom",
         "reimplementedFromInspectedSource": true,
-        "mode": "first feed IDs plus newline, concatenated",
+        "mode": "first matching outer feed ID element including XML tags and newline, concatenated across feeds; not entry IDs",
         "baselineLabCommit": "dd42d4598b4ef1eadef143b31ef5eab1e2de6d13",
         "baselineUrl": "https://raw.githubusercontent.com/jeremylongshore/intent-eval-lab/dd42d4598b4ef1eadef143b31ef5eab1e2de6d13/specs/snapshots/.sha/skills-releases.sha",
         "baselineSha256": "8ab0fc2a54fa7c0323e1585b61e53a5a6e8d9a98435134428bfd5b8624d41ae1",
@@ -376,8 +376,9 @@
       },
       "disposition": {
         "status": "retained",
-        "reason": "Observed first feed-ID projection matches the recorded hash prefix and fixed Lab baseline. Release feed is empty; commit feed has a first entry. This narrow signal comparison does not certify skill compatibility."
-      }
+        "reason": "Retain the historical feed-identity projection: the legacy extractor selects the outer feed ID from each feed, not the first commit or release entry. Matching this digest establishes neither release freshness nor skill compatibility."
+      },
+      "semantic_scope_evidence": "docs/currency/feed-identity-comparison-2026-11-30.json"
     },
     {
       "identity": "mcp-releases",
@@ -399,7 +400,7 @@
         "identity": "mcp-releases",
         "extractor": "fetch_mcp_releases_atom",
         "reimplementedFromInspectedSource": true,
-        "mode": "first feed IDs plus newline, concatenated",
+        "mode": "first matching outer feed ID element including XML tags and newline, concatenated across feeds; not entry IDs",
         "baselineLabCommit": "dd42d4598b4ef1eadef143b31ef5eab1e2de6d13",
         "baselineUrl": "https://raw.githubusercontent.com/jeremylongshore/intent-eval-lab/dd42d4598b4ef1eadef143b31ef5eab1e2de6d13/specs/snapshots/.sha/mcp-releases.sha",
         "baselineSha256": "1b180712c47fbf17e7bd4256a568508709ccd7240a6c32c18a5daffa3f962dad",
@@ -409,8 +410,9 @@
       },
       "disposition": {
         "status": "retained",
-        "reason": "Observed first release-ID projection matches the recorded prefix and fixed Lab baseline. This is a feed signal comparison, not adoption of a protocol revision."
-      }
+        "reason": "Retain the historical feed-identity projection: the legacy extractor selects the outer feed ID, not the first release entry. Matching this digest establishes neither release freshness nor protocol compatibility."
+      },
+      "semantic_scope_evidence": "docs/currency/feed-identity-comparison-2026-11-30.json"
     },
     {
       "identity": "claude-code-changelog",
@@ -498,7 +500,7 @@
         "identity": "claude-code-releases",
         "extractor": "fetch_cc_releases_atom",
         "reimplementedFromInspectedSource": true,
-        "mode": "first feed IDs plus newline, concatenated",
+        "mode": "first matching outer feed ID element including XML tags and newline, concatenated across feeds; not entry IDs",
         "baselineLabCommit": "dd42d4598b4ef1eadef143b31ef5eab1e2de6d13",
         "baselineUrl": "https://raw.githubusercontent.com/jeremylongshore/intent-eval-lab/dd42d4598b4ef1eadef143b31ef5eab1e2de6d13/specs/snapshots/.sha/claude-code-releases.sha",
         "baselineSha256": "556b4faba702ab3977637554457b52e4316ea37998bcc316fc5a5b27273afb54",
@@ -508,8 +510,9 @@
       },
       "disposition": {
         "status": "retained",
-        "reason": "Observed first release-ID projection matches recorded prefix and fixed Lab baseline, while latest version is newer than historical changelog/npm references. Feed digest equality does not make those version references current."
-      }
+        "reason": "Retain the historical feed-identity projection: the legacy extractor selects the outer feed ID, not the first release entry. Its stable digest does not make the historical changelog/npm references current or establish release freshness."
+      },
+      "semantic_scope_evidence": "docs/currency/feed-identity-comparison-2026-11-30.json"
     },
     {
       "identity": "anthropic-engineering",
