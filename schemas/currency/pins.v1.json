@@ -250,7 +250,7 @@
       },
       "review_disposition": {
         "status": "retained",
-        "reason": "Observed first feed-ID projection matches the recorded hash prefix and fixed Lab baseline. Release feed is empty; commit feed has a first entry. This narrow signal comparison does not certify skill compatibility."
+        "reason": "Retain the historical feed-identity projection: the legacy extractor selects the outer feed ID from each feed, not the first commit or release entry. Matching this digest establishes neither release freshness nor skill compatibility."
       }
     },
     {
@@ -271,7 +271,7 @@
       },
       "review_disposition": {
         "status": "retained",
-        "reason": "Observed first release-ID projection matches the recorded prefix and fixed Lab baseline. This is a feed signal comparison, not adoption of a protocol revision."
+        "reason": "Retain the historical feed-identity projection: the legacy extractor selects the outer feed ID, not the first release entry. Matching this digest establishes neither release freshness nor protocol compatibility."
       }
     },
     {
@@ -334,7 +334,7 @@
       },
       "review_disposition": {
         "status": "retained",
-        "reason": "Observed first release-ID projection matches recorded prefix and fixed Lab baseline, while latest version is newer than historical changelog/npm references. Feed digest equality does not make those version references current."
+        "reason": "Retain the historical feed-identity projection: the legacy extractor selects the outer feed ID, not the first release entry. Its stable digest does not make the historical changelog/npm references current or establish release freshness."
       }
     },
     {
