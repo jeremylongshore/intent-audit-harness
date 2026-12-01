@@ -82,6 +82,34 @@ jobs:
             {"required_gates":["jrig:ci:audit-tests"],"forbid_decisions":["fail","error"],"advisory_blocks":true,"allow_unknown_gates":false}
           fail-on-block: 'true'
 
+      - name: Bind the verified Fulcio leaf to the producer run
+        shell: /usr/bin/python3 {0}
+        run: |
+          import base64
+          import json
+          from pathlib import Path
+          from cryptography import x509
+
+          run = json.loads(Path("run.json").read_text())
+          row, = json.loads(Path("audit-tests.signed.json").read_text())["rows"]
+          material = row["verificationMaterial"]
+          if {"certificate", "x509CertificateChain", "publicKey"} & material.keys() != {"certificate"}:
+              raise ValueError("Expected one leaf certificate")
+          cert = x509.load_der_x509_certificate(base64.b64decode(material["certificate"]["rawBytes"], validate=True))
+          repo = "https://github.com/" + run["head_repository"]["full_name"]
+          expected = {
+              12: repo,
+              13: run["head_sha"],
+              21: f"{repo}/actions/runs/{run['id']}/attempts/{run['run_attempt']}",
+          }
+          for suffix, value in expected.items():
+              oid = x509.ObjectIdentifier(f"1.3.6.1.4.1.57264.1.{suffix}")
+              extension = cert.extensions.get_extension_for_oid(oid).value.value
+              # These three fixed GitHub claims fit DER UTF8String short-form lengths.
+              data = value.encode("utf-8")
+              if len(data) >= 128 or extension != bytes((12, len(data))) + data:
+                  raise ValueError(f"Producer certificate mismatch for {oid.dotted_string}")
+
       - name: Require verified public inclusion
         env:
           VERIFIED: ${{ steps.gate.outputs.verification-status }}
