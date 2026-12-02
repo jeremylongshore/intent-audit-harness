@@ -5,11 +5,13 @@ root. Repository/release integrity and ordinary protected-file policy still appl
 """
 
 import hashlib
+import json
 import re
 from pathlib import Path
 
 from authoring_inputs import (
     InvalidArtifact, UnmeasuredReference, read_bytes_snapshot, read_json_snapshot,
+    bounded_depth, invalid_constant, unique_object,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,6 +19,9 @@ PIN = "schemas/conform/shared-validators/agent-body-tools.json"
 MODULE = "scripts/agent_body_tools.py"
 LICENSE = "schemas/conform/shared-validators/marketplace-LICENSE"
 EMPTY_SHA = "sha256:" + "0" * 64
+SKILL_PIN = "schemas/conform/shared-validators/skill-production.json"
+SKILL_MODULE = "scripts/skill_production_gate.py"
+SKILL_DESCRIPTOR = "schemas/conform/shared-validators/skill_production_policy.json"
 
 
 def load_agent_checker(root=ROOT):
@@ -68,9 +73,74 @@ def agent_findings(checker, frontmatter, body):
         return [], [], "shared-validator did not return supported findings"
 
 
+def load_skill_checker(root=ROOT):
+    """Bind the source-owned skill checker and fence policy to verified bytes."""
+    policy_hash = EMPTY_SHA
+    try:
+        pin, policy_hash = read_json_snapshot(root, SKILL_PIN)
+        if not isinstance(pin, dict) or pin.get("format") != "shared-validator-pin/v1":
+            raise UnmeasuredReference("unsupported shared-validator manifest")
+        if (pin.get("validator") != "skill-production" or pin.get("license") != "MIT"
+                or pin.get("source_path") != "scripts/skill_production_gate.py"
+                or pin.get("source_repository") != "https://github.com/jeremylongshore/tons-of-skills-marketplace"
+                or not isinstance(pin.get("source_commit"), str)
+                or not re.fullmatch(r"[0-9a-f]{40}", pin["source_commit"])):
+            raise UnmeasuredReference("shared-validator provenance is incomplete")
+        files = pin.get("files")
+        if not isinstance(files, dict) or set(files) != {SKILL_MODULE, SKILL_DESCRIPTOR, LICENSE}:
+            raise UnmeasuredReference("shared-validator manifest has unsupported files")
+        snapshots = {}
+        for path, expected in files.items():
+            raw, digest = read_bytes_snapshot(root, path)
+            if not isinstance(expected, str) or expected != digest:
+                raise UnmeasuredReference("shared-validator file hash mismatch")
+            snapshots[path] = raw
+        descriptor = json.loads(snapshots[SKILL_DESCRIPTOR], object_pairs_hook=unique_object,
+                                parse_constant=invalid_constant)
+        bounded_depth(descriptor)
+        if (not isinstance(descriptor, dict)
+                or descriptor.get("schema_version") != "skill-production-policy/v1"
+                or descriptor.get("canonical_source") != "scripts/validate-skills-schema.py"
+                or not isinstance(descriptor.get("canonical_fence_baseline_commit"), str)
+                or not re.fullmatch(r"[0-9a-f]{40}", descriptor["canonical_fence_baseline_commit"])):
+            raise UnmeasuredReference("unsupported skill production policy")
+        fence = descriptor.get("code_fence")
+        if (not isinstance(fence, dict) or set(fence) != {"pattern", "flags"}
+                or not isinstance(fence["pattern"], str) or len(fence["pattern"]) > 1024
+                or type(fence["flags"]) is not int or fence["flags"] != int(re.UNICODE)):
+            raise UnmeasuredReference("unsupported skill fence policy")
+        pattern = re.compile(fence["pattern"], fence["flags"])
+        namespace = {"__name__": "_audit_harness_pinned_skill_production"}
+        exec(compile(snapshots[SKILL_MODULE], SKILL_MODULE, "exec"), namespace)
+        checker = namespace.get("validate_tier2_production_gate")
+        if not callable(checker):
+            raise UnmeasuredReference("shared-validator callable is missing")
+
+        def bound(frontmatter, body):
+            return checker(Path("unused"), body, frontmatter, fence_pattern=pattern)
+
+        return bound, policy_hash, None
+    except (InvalidArtifact, UnmeasuredReference) as exc:
+        return None, exc.input_hash or policy_hash, str(exc)
+    except Exception:
+        return None, policy_hash, "shared-validator implementation or policy could not be loaded"
+
+
+def skill_findings(checker, frontmatter, body):
+    """Keep raw source errors, warnings and check information distinct."""
+    try:
+        result = checker(frontmatter, body)
+        if (not isinstance(result, tuple) or len(result) != 3
+                or any(not isinstance(items, list) for items in result)
+                or any(not isinstance(item, str) for items in result for item in items)):
+            raise ValueError("invalid findings")
+        return result[0], result[1], result[2], None
+    except Exception:
+        return [], [], [], "shared-validator did not return supported findings"
+
+
 def combined_policy_hash(schema_policy, shared_policy):
     """Keep schema and implementation identity distinct and unambiguous."""
-    import json
     raw = json.dumps({"format": "shared-conformance-policy/v1", "schema": schema_policy,
                       "shared_validator": shared_policy}, sort_keys=True).encode()
     return "sha256:" + hashlib.sha256(raw).hexdigest()

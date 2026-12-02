@@ -66,6 +66,11 @@ unchanged. Release/security approval and publishing are separate operations.
 - Opt-in read-only `skill-gates` verifier for current local read/run/report
   evidence, with existing bundle compatibility and offline falsification tests.
 
+- Extend opt-in shared conformance to the marketplace-owned skill production
+  checks, with verified module, fence policy and license snapshots. Preserve
+  standard-tier warnings, marketplace error handling and schema failures.
+  Refs bead `bd_000-projects-k5e22.4`.
+
 - Add opt-in shared agent body/tool-list checks from a commit-pinned marketplace
   module. Verify its source and license before loading; bind header/body to one
   snapshot and retain distinct static errors, warnings and unmeasured results.
