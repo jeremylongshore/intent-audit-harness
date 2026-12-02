@@ -1,27 +1,7 @@
 name: Rollout Gate Dogfood
 
-# M6 first-downstream-adopter demonstration: audit-harness self-adopts the
-# intent-rollout-gate Action. This proves the Intent Eval Platform convergence
-# loop end-to-end inside the harness's own CI:
-#
-#   produce  -> audit-harness emits a gate-result/v1 Evidence Bundle row
-#   consume  -> intent-rollout-gate reads the bundle + a rollout policy
-#   decide   -> the Action returns ship (allow) / no-ship (block)
-#   surface  -> the decision is echoed + written to the job summary
-#
-# ENFORCING (since 2026-07-16):
-#   This lane is enforcing and is intended to be a REQUIRED branch-protection
-#   check. The Action runs with `fail-on-block: 'true'` and the job has no
-#   `continue-on-error`, so a block decision (or any step failure) fails CI on
-#   this repo. That is the point: a product named "rollout gate" must gate at
-#   least one real thing before external adoption is credible.
-#
-#   History: this lane started advisory-only (job-level continue-on-error +
-#   fail-on-block 'false') as the M6 first-downstream-adopter demonstration,
-#   to avoid destabilizing audit-harness CI while the loop was unproven. After
-#   a consistently green run history it was flipped to enforcing on
-#   2026-07-16. Escape hatch: revert this one workflow file.
-
+# CI-only signing. The live escape-scan row and representative fixture rows share
+# an ephemeral job key. External producer verification uses verify-jrig-nightly.yml.
 on:
   push:
     branches: [main]
@@ -37,67 +17,49 @@ jobs:
     name: rollout-gate self-adoption (enforcing)
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-dogfood-gate
 
-      # ---- PRODUCE -----------------------------------------------------------
-      # Demonstrate that audit-harness emits a real gate-result/v1 row from its
-      # own escape-scan gate. This is the harness's native Evidence Bundle row.
-      # This step is enforcing: if the harness cannot emit a valid row, CI fails.
-      - name: Emit a live audit-harness Evidence Bundle row
+      - name: Emit the live escape-scan statement and assemble the dogfood inputs
         run: |
           set -euo pipefail
-          mkdir -p evidence
-          # Scan an empty diff (clean) so escape-scan returns PASS, then wrap the
-          # JSON gate-result envelope in an in-toto Statement v1.
-          printf '' > /tmp/clean.diff
-          bash scripts/escape-scan.sh --json /tmp/clean.diff \
-            | bash scripts/emit-evidence.sh --output evidence/audit-harness-row.json
-          echo "::group::live audit-harness gate-result row"
-          cat evidence/audit-harness-row.json
-          echo "::endgroup::"
+          mkdir evidence
+          : > "$RUNNER_TEMP/clean.diff"
+          bash scripts/escape-scan.sh --json "$RUNNER_TEMP/clean.diff" |
+            node bin/audit-harness.js emit-evidence --append-to evidence/live.json
+          jq -e 'length == 1 and .[0].predicate.gate_id == "audit-harness:ci:escape-scan"' evidence/live.json
+          jq --slurpfile live evidence/live.json '
+            $live[0] + map(select(.predicate.gate_id != $live[0][0].predicate.gate_id))
+            | if length == 3 then . else error("expected one live and two fixture rows") end
+          ' tests/dogfood/bundle.json > evidence/dogfood.json
 
-      # ---- CONSUME + DECIDE --------------------------------------------------
-      # Feed a committed, representative Evidence Bundle (kernel gate-result/v1
-      # wire shape, three audit-harness gates all PASS) + a committed rollout
-      # policy through the intent-rollout-gate Action. The committed fixture is
-      # used (not the live row) because the v0.1.0 Action consumes the kernel
-      # gate-result/v1 predicate shape (gate_decision/gate_name/coverage); the
-      # fixture guarantees a deterministic, schema-valid input in CI.
-      #
-      # Pinned to the newest released tag, v0.3.2 (2026-07-08).
-      - name: Consume bundle + policy -> ship/no-ship decision
+      - name: Sign the three statements with an ephemeral CI key
+        id: signer
+        run: node .fixture-gate/scripts/sign-local-evidence.mjs --out-dir .signed-dogfood evidence/dogfood.json
+
+      - name: Authenticate the dogfood evidence and enforce the release policy
         id: gate
-        uses: jeremylongshore/intent-rollout-gate@1c2e13029bf7088870df16037a9969fe1c4d9296 # v0.3.2
+        uses: jeremylongshore/intent-rollout-gate@cd711f9096781655166f9867dc83784063758ca5 # v1.0.0
         with:
-          bundle-path: tests/dogfood/bundle.json
+          bundle-path: .signed-dogfood/dogfood.signed.json
+          verification-policy-json: ${{ steps.signer.outputs.verification-policy }}
           policy-path: tests/dogfood/policy.json
-          # ENFORCING: a block decision fails this step, and therefore CI.
           fail-on-block: 'true'
 
-      # ---- SURFACE -----------------------------------------------------------
-      # Runs even when the gate step fails, so a BLOCK decision is still
-      # surfaced in the job summary alongside the red check.
-      - name: Surface the rollout decision
+      - name: Record the authenticated decision
         if: always()
+        env:
+          STATUS: ${{ steps.gate.outputs.verification-status }}
+          DECISION: ${{ steps.gate.outputs.decision }}
+          REASONS: ${{ steps.gate.outputs.reasons }}
         run: |
           set -euo pipefail
-          DECISION='${{ steps.gate.outputs.decision }}'
-          REASONS='${{ steps.gate.outputs.reasons }}'
-          echo "rollout decision: ${DECISION:-<none>}"
-          echo "blocking reasons: ${REASONS:-[]}"
-          {
-            echo "## Rollout Gate Dogfood (enforcing)"
-            echo ""
-            echo "audit-harness self-adopts \`intent-rollout-gate@v0.3.2\` — M6 first downstream adopter, now enforcing."
-            echo ""
-            echo "| field | value |"
-            echo "| --- | --- |"
-            echo "| decision | \`${DECISION:-<none>}\` |"
-            echo "| reasons | \`${REASONS:-[]}\` |"
-            echo ""
-            echo "This loop is enforcing: a block decision fails audit-harness CI."
-          } >> "$GITHUB_STEP_SUMMARY"
+          printf '### Audit Harness rollout dogfood\n\nAuthentication: %s\nDecision: %s\nReasons: %s\n' \
+            "$STATUS" "$DECISION" "$REASONS" >> "$GITHUB_STEP_SUMMARY"
+          test "$STATUS/$DECISION" = 'verified/allow'
+          test "$REASONS" = '[]'
 
   signed-fixture:
     name: Signed rollout fixture qualification
@@ -107,22 +69,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check out the reviewed offline signer and enforcing Action
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          repository: jeremylongshore/intent-rollout-gate
-          ref: 498c9756a91db2d818d91627f372a06ea2503602
-          path: .fixture-gate
-          persist-credentials: false
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
-        with:
-          node-version: '22.23.1'
-          package-manager-cache: false
-
-      - name: Install the offline signer's locked dependencies
-        working-directory: .fixture-gate
-        run: corepack pnpm@10.8.1 install --frozen-lockfile --ignore-scripts
+      - uses: ./.github/actions/setup-dogfood-gate
 
       - name: Sign passing and failing representative statements
         id: signer
