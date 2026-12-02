@@ -64,3 +64,8 @@ install.sh
 # self-pinning scope. Bootstrapping note: the first --init that runs with this
 # file in place will hash it into the manifest; subsequent edits require re-init.
 .harness-hash-extra-patterns
+
+# The CI dogfood trust bootstrap, representative evidence and rollout policy.
+.github/actions/setup-dogfood-gate/action.yml
+tests/dogfood/bundle.json
+tests/dogfood/policy.json
