@@ -98,3 +98,82 @@ jobs:
             echo ""
             echo "This loop is enforcing: a block decision fails audit-harness CI."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  signed-fixture:
+    name: Signed rollout fixture qualification
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Check out the reviewed offline signer and enforcing Action
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: jeremylongshore/intent-rollout-gate
+          ref: 498c9756a91db2d818d91627f372a06ea2503602
+          path: .fixture-gate
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '22.23.1'
+          package-manager-cache: false
+
+      - name: Install the offline signer's locked dependencies
+        working-directory: .fixture-gate
+        run: corepack pnpm@10.8.1 install --frozen-lockfile --ignore-scripts
+
+      - name: Sign passing and failing representative statements
+        id: signer
+        run: |
+          set -euo pipefail
+          jq '.[0].predicate.gate_decision = "fail" | .[0].predicate.gate_reasons = ["fixture failure"]' \
+            tests/dogfood/bundle.json > "$RUNNER_TEMP/blocked.json"
+          node .fixture-gate/scripts/sign-local-evidence.mjs --out-dir .signed-dogfood \
+            tests/dogfood/bundle.json "$RUNNER_TEMP/blocked.json"
+
+      - name: Verify passing rows
+        id: passing
+        uses: ./.fixture-gate
+        with:
+          bundle-path: .signed-dogfood/bundle.signed.json
+          policy-path: tests/dogfood/policy.json
+          verification-policy-json: ${{ steps.signer.outputs.verification-policy }}
+          fail-on-block: 'true'
+
+      - name: Evaluate an authenticated failing gate
+        id: blocked
+        uses: ./.fixture-gate
+        with:
+          bundle-path: .signed-dogfood/blocked.signed.json
+          policy-path: tests/dogfood/policy.json
+          verification-policy-json: ${{ steps.signer.outputs.verification-policy }}
+          fail-on-block: 'false'
+
+      - name: Require rejection of the unsigned fixture
+        id: unsigned
+        uses: ./.fixture-gate
+        with:
+          bundle-path: tests/dogfood/bundle.json
+          policy-path: tests/dogfood/policy.json
+          verification-policy-json: ${{ steps.signer.outputs.verification-policy }}
+          fail-on-block: 'false'
+
+      - name: Assert exact authentication and policy outcomes
+        env:
+          PASS_AUTH: ${{ steps.passing.outputs.verification-status }}
+          PASS_DECISION: ${{ steps.passing.outputs.decision }}
+          PASS_REASONS: ${{ steps.passing.outputs.reasons }}
+          BLOCK_AUTH: ${{ steps.blocked.outputs.verification-status }}
+          BLOCK_DECISION: ${{ steps.blocked.outputs.decision }}
+          BLOCK_REASONS: ${{ steps.blocked.outputs.reasons }}
+          UNSIGNED_AUTH: ${{ steps.unsigned.outputs.verification-status }}
+          UNSIGNED_DECISION: ${{ steps.unsigned.outputs.decision }}
+        run: |
+          set -euo pipefail
+          test "$PASS_AUTH/$PASS_DECISION" = "verified/allow"
+          test "$PASS_REASONS" = '[]'
+          test "$BLOCK_AUTH/$BLOCK_DECISION" = "verified/block"
+          jq -e 'any(.[]; contains("audit-harness:ci:escape-scan"))' <<< "$BLOCK_REASONS"
+          test "$UNSIGNED_AUTH/$UNSIGNED_DECISION" = "failed/block"
