@@ -194,6 +194,31 @@ PY
 then pass "shipped CHANGELOG.md parses; latest entry == package.json version ($PKG_VERSION)"
 else fail "shipped CHANGELOG latest != package.json version (or parse failed)"; fi
 
+# The source-tree check cannot detect files omitted from the npm distribution.
+check_packed_major() (
+  cd "$ROOT" || return 1
+  archive=$(npm pack --offline --ignore-scripts --silent --pack-destination "$TMP") || return 1
+  cd "$TMP" || return 1
+  tar -xzf "$archive" || return 1
+  node package/bin/audit-harness.js migration-notes 3.0.0 --json > packed-major.json || return 1
+  python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+notes = json.loads(Path("packed-major.json").read_text())
+release, = notes["versions"]
+assert release["version"] == "3.0.0" and release["breaking"]
+sections = release["action_required_sections"]
+actions = " ".join(line for lines in sections.values() for line in lines)
+assert "ADVISORY" in actions and "exit 2" in actions, "missing measurement migration"
+assert Path("package/docs/migrations/measured-crap.md").is_file()
+assert notes["semver_context"]["major_change_rules"], "missing major-change rules"
+assert notes["semver_context"]["never_do"], "missing stability guarantees"
+PYTHON
+)
+if check_packed_major; then pass "packed CLI describes the 3.0.0 migration and SemVer guarantees"
+else fail "packed CLI omitted the 3.0.0 migration or SemVer guarantees"; fi
+
 echo ""
 echo "migration-notes suite: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

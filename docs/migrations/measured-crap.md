@@ -1,8 +1,8 @@
 # Measured CRAP and read-only deep audit
 
-Status: source prepared for the next major, 3.0.0. The published 2.0.0
-artifacts and existing consumer copies remain unchanged. This source update is
-not a tag, package publication, consumer migration or release/security approval.
+This guide covers the change from 2.0.0 to 3.0.0 in the npm CLI and Rust
+wrapper. The PyPI distribution remains frozen at 1.4.0. Python projects can run
+the npm CLI to use the new scorer.
 
 Previously a missing collector, unsupported TypeScript input, empty partition
 or collector parse failure could collapse into an empty list and PASS. A deep
@@ -10,7 +10,7 @@ audit trusted exit zero, emitted an empty input hash and let the child create
 `reports/crap` inside its subject. Python and Go could also generate coverage
 or run tests when no coverage artifact existed.
 
-The proposed behavior is:
+The 3.0.0 scorer uses these outcomes.
 
 | Scorer observation | Result and exit |
 | --- | --- |
