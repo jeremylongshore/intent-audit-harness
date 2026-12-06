@@ -38,7 +38,8 @@
     "README.md",
     "LICENSE",
     "NOTICE",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "SEMVER.md"
   ],
   "scripts": {
     "test": "bash tests/run-core-tests.sh",
