@@ -30,9 +30,9 @@ The "comprehensive audit, on any repo" build (master plan: `intent-eval-lab/000-
 
 Design boundaries that travel with these verbs: the harness stays **read-only** (no `apply` — provisioning is `/implement-tests`'s job); conform's bundled schemas are the deterministic **structural floor**, distinct from the IS rubric / SAK authoring kernel (judgment, stays in `/validate-*`); new gates ship `enforcement: advisory` until an engineer promotes them in `tests/TESTING.md`. `scripts/classify.py` + `scripts/conform.py` are hash-pinned in `.harness-hash` — edits REFUSE at escape-scan until re-pinned via `audit-harness init`.
 
-## Three-repo convergence (Phase A complete 2026-05-10)
+## Platform convergence (Phase A complete 2026-05-10)
 
-This repo is the **deterministic-gates layer** of the three-repo convergence vision (`intent-eval-lab` + `audit-harness` + `j-rig-binary-eval`). The convergence sits on a shared **Evidence Bundle** schema authored upstream in `intent-eval-lab/specs/evidence-bundle/v0.1.0-draft/`. This repo emits gate-result rows into that bundle; downstream tools (j-rig, Rollout Gate GHA) consume them.
+This repo is the **deterministic-gates layer** of the Intent Eval Platform's five-repo convergence: `intent-eval-core` (contracts kernel) + `intent-eval-lab` (methodology and normative spec text) + `audit-harness` + `j-rig-skill-binary-eval` + `intent-rollout-gate`. (`intent-eval-dashboard` is a sixth, satellite repo that renders signed results.) Phase A began as a three-repo plan (lab + harness + j-rig); core and the rollout gate joined later. The repos converge on a shared **Evidence Bundle**. Its canonical `gate-result/v1` JSON Schema and validators live in `@intentsolutions/core`. The lab's `specs/evidence-bundle/v0.1.0-draft/SPEC.md` holds the normative prose, and its schema file there is a redirect stub. This repo emits gate-result rows into that bundle. Downstream tools (j-rig, the rollout gate, the dashboard) consume them.
 
 **Master plan (local-only):** `~/.claude/plans/please-take-your-time-glimmering-stardust.md`
 **ID mapping artifact:** `~/.claude/plans/please-take-your-time-glimmering-stardust-id-map.md`
@@ -117,47 +117,19 @@ git push --follow-tags        # tag push triggers .github/workflows/release.yml
 - New commands → minor bump
 - Bug fixes / doc updates → patch bump
 
-## AI code review — BOTH REVIEWERS ARE DARK (do not wait for one)
+## AI code review — none active, CI is the merge gate
 
-**As of 2026-07-22 no AI reviewer runs on this repo.** Verified by surveying the
-last four PRs across all six Intent Eval Platform repos: `gemini-code-assist`
-now posts only a sunset notice, and `greptile` has zero activity anywhere.
+The required CI checks are the only merge gate. Never block a merge waiting for an AI review.
 
-- **Gemini Code Assist** — **SUNSET, permanently.** The consumer version on
-  GitHub has ceased all review activity; the bot says so verbatim on live PRs.
-  `.gemini/config.yaml` + `.gemini/styleguide.md` are retained but INERT. This
-  is a vendor decision — it is not a quota that resets and it is not coming back.
-- **Greptile** (`.greptile/config.json` + `rules.md` + `files.json`) — configured
-  to the platform-unified schema (`strictness: 3`, `commentTypes:
-  ["logic","syntax"]`, `statusCheck: false`, a universal `no-gate-weakening`
-  rule, plus this repo's scoped invariant rules) but **not observed reviewing
-  any PR**. The config stays so the App works if it is reinstalled; do not treat
-  it as an expected reviewer today.
-
-**Operationally: never block a merge waiting for an AI review.** Check whether
-one arrived, read it if so, and otherwise proceed on CI. The deterministic merge gate is this repo's own CI (`ci.yml`: self-check on Node 18/20/22, shellcheck, ruff, `python -m py_compile`, version-canonical-check, wrapper-byte-sync, gen-layer-applicability check, fp-rate) plus the separate `codeql. That was
-always the required gate; it is now the only one. Installing or uninstalling the
-GitHub Apps is an admin (UI) action — the in-repo config here does not do it.
-
-**Replacement (decided 2026-07-22, not yet activated):** stand up the advisory
-lane we already run on the marketplace repo —
-`claude-code-plugins/.github/workflows/minimax-review.yml`. The action is
-[`tarmojussila/minimax-code-review`](https://github.com/tarmojussila/minimax-code-review)
-(the upstream mechanism), consumed via our own fork
-`jeremylongshore/minimax-code-review` **pinned to an immutable SHA** — the right
-supply-chain posture for a small single-maintainer action: we do not auto-track
-upstream. It is fork-safe by construction (`pull_request`, not
-`pull_request_target`, plus a same-repo guard, so a forked PR never receives the
-API key) and kill-switched by repo variable.
-
-**Do not copy CCPI's prompts.** The mechanism is generic; the value is prompts
-grounded in the consuming repo's own invariants — CCPI's three lanes are written
-against its validators and its A-grade bar and would be noise here. For this
-repo the reviewer should be pointed at this repo's gate semantics — the universal `no-gate-weakening` rule, escape-scan REFUSE/CHALLENGE/FLAG classification, threshold-lowering attempts, and hand-edits to hash-pinned policy files (`.harness-hash`).
-
-Activation needs owner secret actions: repo secret `MINIMAX_API_KEY` + repo
-variable `ENABLE_MINIMAX_REVIEW=true` (+ `MINIMAX_MODEL`). Until then this repo
-is CI-only, deliberately.
+- **MiniMax** (`.github/workflows/minimax-review.yml`) is **switched off** by the owner
+  (repo variable `ENABLE_MINIMAX_REVIEW=false`, 2026-12-09). The workflow stays in place.
+  Setting the variable back to `true` re-enables it. When it is on, it posts two sticky
+  advisory comments (**MiniMax Review** and **MiniMax Adversarial Review**). It builds its
+  prompt from the **base branch's** `.greptile/rules.md` + `.greptile/config.json`, so
+  review focus is edited there, never in the workflow.
+- **Greptile**: the `.greptile/` config doubles as MiniMax's rule source. The Greptile
+  App itself is not observed reviewing; read its review if one appears.
+- **Gemini Code Assist** is sunset. `.gemini/` configs are kept but inert.
 
 ## Canonical Beads workspace
 
