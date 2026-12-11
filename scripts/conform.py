@@ -61,7 +61,9 @@ from authoring_inputs import (  # noqa: E402
     read_json_snapshot, reference_path,
 )
 from authoring_projection import ProjectionError, component_parts, project_hooks, project_mcp  # noqa: E402
-from shared_authoring import agent_findings, combined_policy_hash, load_agent_checker  # noqa: E402
+from shared_authoring import (  # noqa: E402
+    agent_findings, combined_policy_hash, load_agent_checker, load_skill_checker, skill_findings,
+)
 
 try:
     import yaml  # type: ignore
@@ -653,13 +655,16 @@ def run_bundled(kind, gate, files, commit_sha, runner, repo, strict, tier="floor
         policy_hash = C.sha256_file(schema_path)
     schema_id = schema.get("$id", "")
     shared_agent = shared_validators and kind == "agent"
+    shared_skill = shared_validators and kind == "skillmd"
+    shared_enabled = shared_agent or shared_skill
     schema_policy = policy_hash
-    checker, shared_policy, checker_reason = (load_agent_checker() if shared_agent else (None, EMPTY_SHA, None))
-    if shared_agent:
+    loader = load_agent_checker if shared_agent else load_skill_checker
+    checker, shared_policy, checker_reason = (loader() if shared_enabled else (None, EMPTY_SHA, None))
+    if shared_enabled:
         policy_hash = combined_policy_hash(schema_policy, shared_policy)
     for art in files:
         input_digest, body, input_reason = None, "", None
-        if shared_agent:
+        if shared_enabled:
             try:
                 data, body, input_digest = read_frontmatter_document(repo, os.path.relpath(art, repo))
                 parse_err = None
@@ -688,8 +693,16 @@ def run_bundled(kind, gate, files, commit_sha, runner, repo, strict, tier="floor
         errs = (validate_instance(data, schema, _ctx={"root": schema, "registry": registry})
                 if parse_err is None and input_reason is None else [])
         shared_errors, shared_warnings, shared_reason = [], [], checker_reason or input_reason
+        shared_infos, source_errors = [], []
         if shared_agent and checker is not None and parse_err is None and input_reason is None:
             shared_errors, shared_warnings, shared_reason = agent_findings(checker, data, body)
+        if shared_skill and checker is not None and parse_err is None and input_reason is None:
+            shared_errors, shared_warnings, shared_infos, shared_reason = skill_findings(checker, data, body)
+            source_errors = list(shared_errors)
+            if tier != "marketplace":
+                # Preserve the source validator's standard-tier warning demotion.
+                shared_warnings = shared_errors + shared_warnings
+                shared_errors = []
         result, fm, sev = verdict_for(errs + shared_errors, parse_err, enforcement, strict)
         if result == "FAIL" and shared_errors and not errs and parse_err is None:
             fm = "conform:shared-validator-violation"
@@ -702,14 +715,22 @@ def run_bundled(kind, gate, files, commit_sha, runner, repo, strict, tier="floor
             meta["errors"] = [parse_err]
         elif errs:
             meta["errors"] = errs[:20]
-        if shared_agent:
+        if shared_enabled:
             meta["schema_policy_hash"] = schema_policy
             meta["shared_validator"] = {
-                "name": "agent-body-tools", "policy_hash": shared_policy, "static_only": True,
+                "name": "agent-body-tools" if shared_agent else "skill-production",
+                "policy_hash": shared_policy, "static_only": True,
                 "errors": shared_errors[:20], "warnings": shared_warnings[:20],
                 "interpretation": "Lexical policy findings, not observed tool calls or runtime denials; "
                                   "omitted and empty tool lists share legacy findings, and inheritance is not modeled.",
             }
+            if shared_skill:
+                meta["shared_validator"].update(
+                    interpretation=("Text heuristics, not observed tool use, authentication correctness "
+                                    "or runtime safety."),
+                    source_errors=source_errors[:20], infos=shared_infos[:20],
+                    source_policy_tier="marketplace" if tier == "marketplace" else "standard",
+                )
             if shared_reason:
                 meta.update(indeterminate=True, reason=shared_reason)
         rows.append(make_row(
@@ -732,7 +753,7 @@ def main():
                          "(skills, agents, plugins, catalogs, MCP and hooks against pinned authoring/v1 contracts)")
     ap.add_argument("--registry", default=C.DEFAULT_REGISTRY, help="Path to the dimension-to-gate registry")
     ap.add_argument("--shared-validators", action="store_true",
-                    help="Opt into pinned marketplace static checks (currently agent body/tool-list consistency)")
+                    help="Opt into pinned agent body/tool-list and skill production static checks")
     ap.add_argument("--profile", default=None,
                     help="Use a pinned audit-profile/v1 (PATH or '-' for stdin) instead of classifying")
     args = ap.parse_args()

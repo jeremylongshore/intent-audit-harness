@@ -1,0 +1,13 @@
+{
+  "format": "shared-validator-pin/v1",
+  "validator": "skill-production",
+  "license": "MIT",
+  "source_repository": "https://github.com/jeremylongshore/tons-of-skills-marketplace",
+  "source_commit": "ddc8a8fe1fd41af4c75111f1f54e8e9c97ce5d62",
+  "source_path": "scripts/skill_production_gate.py",
+  "files": {
+    "scripts/skill_production_gate.py": "sha256:17d81e5579fa7168c2b4ec039f29e4d297c72acb8f4e5f264c6fa4759938a3e7",
+    "schemas/conform/shared-validators/skill_production_policy.json": "sha256:1de4bf1a2b196b62fedaef92ffa0661715c176c926aa68b0c46f0b8b6fc4077b",
+    "schemas/conform/shared-validators/marketplace-LICENSE": "sha256:32ef688a3e3c3b0c811cb5909788e1e4af711f2a672ee3a9941702e6603aa33b"
+  }
+}

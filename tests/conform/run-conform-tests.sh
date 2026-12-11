@@ -285,7 +285,7 @@ else
   fail "published agent/plugin corpora and CLI admission"
 fi
 
-for suite in test_authoring_inputs test_authoring_projection test_projected_kernel test_shared_authoring; do
+for suite in test_authoring_inputs test_authoring_projection test_projected_kernel test_shared_authoring test_shared_skill; do
   if python3 "$ROOT/tests/conform/$suite.py"; then
     pass "$suite"
   else
