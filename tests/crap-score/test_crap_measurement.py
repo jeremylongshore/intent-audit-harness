@@ -58,6 +58,23 @@ class MeasurementControls(unittest.TestCase):
         self.assertGreater(row["metadata"]["partitions"]["src"]["candidate_files"], 0)
         self.assertNotEqual(row["input_hash"], "sha256:" + hashlib.sha256(b"").hexdigest())
 
+    def test_root_level_javascript_is_scanned_not_passed_empty(self):
+        """#248: a plugin layout with Model.js at the root and no src/ once scored
+        zero functions and reported PASS. It must be found and, unmeasured, refused."""
+        (self.root / "src/main.ts").unlink()
+        (self.root / "src").rmdir()
+        (self.root / "Model.js").write_text("function add(a, b) { return a + b; }\nmodule.exports = { add };\n")
+        out = Path(self.tmp.name) / "output"
+        proc = subprocess.run([sys.executable, str(ROOT / "scripts/crap-score.py"),
+                               "--root", str(self.root), "--out", str(out), "--json"],
+                              env={**os.environ, "PATH": "/nonexistent"}, capture_output=True, text=True)
+        row = json.loads(proc.stdout)
+        src = row["metadata"]["partitions"]["src"]
+        self.assertEqual(src["candidate_files"], 1)
+        self.assertEqual(src["status"], "unmeasured")
+        self.assertEqual(row["result"], "ADVISORY")
+        self.assertEqual(proc.returncode, 2)
+
     def test_deep_audit_does_not_write_reports_into_subject(self):
         profile = Path(self.tmp.name) / "profile.json"
         profile.write_text(json.dumps({"subject": {"commit_sha": "abcdef0"}, "gates": [
