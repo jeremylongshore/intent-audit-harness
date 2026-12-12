@@ -180,6 +180,18 @@ assert_scan "skip marker is CHALLENGED" "$FULL" 'test/a.test.js' \
 assert_scan "architecture-rule bypass is REFUSED" "$FULL" '.dependency-cruiser.js' \
   "  severity: \"${WARN}\"," 'REFUSE'
 
+echo "a large diff must not lose a finding to SIGPIPE (#252):"
+# grep -q stops reading at the first match; with more than a pipe buffer of
+# input still to write, an `echo | grep -q` pipeline failed under pipefail and
+# the finding vanished. ~280 KB of filler after the marker reproduces it.
+FILLER="$(for i in $(seq 1 4000); do
+  printf 'const filler_%d = "padding padding padding padding padding padding";\n' "$i"
+done)"
+assert_scan "skip marker at the top of a >64 KB diff is still CHALLENGED" "$FULL" 'test/big.test.js' \
+  "it.${SKIP}(\"does the thing\", () => {});"$'\n'"${FILLER}" 'CHALLENGE'
+assert_scan "architecture bypass at the top of a >64 KB diff is still REFUSED" "$FULL" '.dependency-cruiser.js' \
+  "  severity: \"${WARN}\","$'\n'"${FILLER}" 'REFUSE'
+
 echo "────────────────────────────────────────────"
 echo "escape-scan results: PASS=${PASS}  FAIL=${FAIL}"
 [[ "$FAIL" -eq 0 ]] || exit 1
