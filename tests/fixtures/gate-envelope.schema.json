@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://evals.intentsolutions.io/gate-result/v1.schema.json",
-  "title": "Evidence Bundle gate-result predicate (v1)",
-  "description": "JSON Schema for the predicate body of an in-toto Statement v1 whose predicateType is https://evals.intentsolutions.io/gate-result/v1. This schema validates ONLY the predicate body. The enclosing in-toto Statement envelope (_type, subject, predicateType) is validated separately against the in-toto Statement v1 schema.",
+  "$id": "urn:intent-audit-harness:test-fixture:gate-envelope",
+  "title": "audit-harness gate envelope (test fixture, pre-emit shape)",
+  "description": "Shape of the JSON row a gate script prints with --json, before audit-harness emit-evidence converts it into a kernel gate-result/v1 predicate body. This is NOT the gate-result/v1 contract and must never carry its id; the canonical predicate schema is owned by @intentsolutions/core.",
   "type": "object",
   "required": [
     "gate_id",
