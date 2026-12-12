@@ -263,6 +263,20 @@ else
 fi
 rm -rf "$OFFLINE_FIXTURE" "$OFFLINE_CHECK"
 
+echo "this repository's own fixtures never claim a kernel-owned \$id:"
+# tests/fixtures/** is allowlisted above, so the shipped check cannot see a
+# fixture that borrows a kernel id. Assert it here instead (#288).
+claimed="$(grep -rlE '"\$id"[[:space:]]*:[[:space:]]*"https://evals\.intentsolutions\.io/(gate-result|evidence-bundle)/' \
+  "${REPO_ROOT}/tests/fixtures" 2>/dev/null || true)"
+if [[ -z "$claimed" ]]; then
+  echo "  ok    no file under tests/fixtures declares a kernel-owned \$id"
+  PASS=$((PASS + 1))
+else
+  echo "  FAIL  fixtures claiming a kernel-owned \$id:" >&2
+  printf '        %s\n' "$claimed" >&2
+  FAIL=$((FAIL + 1))
+fi
+
 echo "──────────────────────────────────"
 echo "kernel-shadow-check results: PASS=${PASS}  FAIL=${FAIL}"
 [[ "$FAIL" -eq 0 ]] || exit 1

@@ -21,9 +21,10 @@
 #     EvidenceBundle / EvidenceBundlePayload type/interface/class.
 #
 # NOT a shadow (allowlisted):
-#   * tests/fixtures/**   — a frozen offline copy of the kernel schema, pinned
-#                           deliberately so the regression suite runs without a
-#                           network fetch. This is a test pin, not a contract.
+#   * tests/fixtures/**   — test inputs: self-contained kernel copies (no $id)
+#                           and harness-local shapes such as the pre-emit gate
+#                           envelope. A fixture must never claim a kernel-owned
+#                           $id; the repo's own kernel-shadow suite asserts that.
 #   * ci/**               — the CI-only emitter; it IMPORTS the kernel validators
 #                           (@intentsolutions/core/validators/v1/*) and only
 #                           declares emitter-internal plumbing types.
