@@ -32,6 +32,7 @@ const COMMANDS = {
   'migration-notes': { script: 'migration-notes.py', args: [] },
   'skill-gates': { script: 'skill-gates.py', args: [] },
   'report-lineage': { script: 'report-lineage.py', args: [] },
+  'signing-pins':  { script: 'signing-pins.py',  args: [] },
   'gen-layer-applicability': { script: 'gen-layer-applicability.py', args: [] },
   'worktree-run':  { script: 'worktree-run.sh',  args: [] },
 };
@@ -139,6 +140,11 @@ Commands:
                            --strict turns unverifiable reports into FAIL. Use
                            --report PATH --audit-manifest PATH --json for a
                            machine-readable gate-result/v1 row.
+  signing-pins [repo]      Refuse signing actions (sigstore/, slsa-framework/,
+                           actions/attest*) not pinned to a commit SHA, and a
+                           cosign-installer without an exact cosign-release.
+                           Advisory by default; --strict makes findings and
+                           unreadable workflows FAIL; --json emits a row.
   gen-layer-applicability  Project schemas/audit-profile/registry.v1.json into
                            schemas/audit-profile/layer-applicability.md. --write to
                            regenerate, --check to fail on drift (CI gate). The doc

@@ -337,6 +337,9 @@ Commands:
   conform [repo] [--strict] [--tier floor|marketplace]
                            Read-only conformance gate-runner -> gate-result/v1 rows,
                            against the schemas vendored in .audit-harness/schemas/
+  signing-pins [repo] [--strict] [--json]
+                           Refuse unpinned signing actions and an inexact
+                           cosign-release in .github/workflows (python3)
   --version, -v            Print installed version
   --help, -h               This help
 USAGE
@@ -356,6 +359,7 @@ case "${cmd}" in
   crap)         exec python3 "${SCRIPTS}/crap-score.py" "$@" ;;
   classify)     exec python3 "${SCRIPTS}/classify.py" "$@" ;;
   conform)      exec python3 "${SCRIPTS}/conform.py" "$@" ;;
+  signing-pins) exec python3 "${SCRIPTS}/signing-pins.py" "$@" ;;
   --version|-v) cat "${HARNESS_DIR}/VERSION" 2>/dev/null || echo "unknown" ;;
   --help|-h|'') usage; exit 0 ;;
   *)

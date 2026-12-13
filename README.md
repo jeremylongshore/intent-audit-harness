@@ -42,6 +42,7 @@ A small CLI dispatching deterministic commands (shell + stdlib-Python scripts), 
 | `audit-harness currency` | Advisory poll-freshness report over the per-upstream pin relation |
 | `audit-harness migration-notes` | Generate deterministic adopter-facing migration notes from the changelog and SemVer policy |
 | `audit-harness report-lineage` | Verify generic Run/Grade/report lineage, arithmetic, and per-cell sample-slot uniqueness; optionally cross-check a J-Rig suite audit manifest; emit promotion metadata for downstream binding |
+| `audit-harness signing-pins` | Refuse signing actions (`sigstore/`, `slsa-framework/`, `actions/attest*`) not pinned to a commit SHA, and a `cosign-installer` without an exact `cosign-release`; `--strict` fails closed on any workflow it cannot read |
 | `audit-harness gen-layer-applicability` | Project the canonical audit-profile registry into `layer-applicability.md` |
 | `audit-harness worktree-run` | Run pre-push gates against an exact ref in a disposable worktree |
 
