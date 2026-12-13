@@ -6,6 +6,18 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`signing-pins` subcommand — signing supply-chain pins.** The read-only,
+  stdlib-only gate reads `.github/workflows/` and refuses any signing action
+  (`sigstore/`, `slsa-framework/`, `actions/attest*`, names compared
+  case-insensitively) that is not pinned to a 40-character commit SHA, and any
+  `sigstore/cosign-installer` step without an exact `with.cosign-release`
+  (`vMAJOR.MINOR.PATCH`). Workflows it cannot read with certainty are reported
+  as unverifiable rather than passed. Advisory by default; `--strict` is
+  fail-closed. Also available from the vendored `scripts/audit-harness`
+  wrapper. No runtime dependency is added.
+
 ## [3.0.0] - 2026-12-06
 
 The npm CLI and Rust wrapper change how CRAP scoring reports incomplete

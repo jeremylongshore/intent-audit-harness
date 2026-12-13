@@ -366,6 +366,16 @@ jobs:
       - name: Run kernel-shadow-check (advisory)
         run: bash scripts/kernel-shadow-check.sh
 
+  signing-pins:
+    name: signing-pins (signing supply-chain pins)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Contract tests for the gate itself
+        run: python3 tests/signing-pins/test_signing_pins.py
+      - name: Refuse unpinned signing steps in this repository's workflows
+        run: node bin/audit-harness.js signing-pins . --strict
+
   report-lineage:
     name: report-lineage + sample-balance contract suite
     runs-on: ubuntu-latest
