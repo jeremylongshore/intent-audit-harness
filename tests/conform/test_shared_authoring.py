@@ -107,7 +107,7 @@ class SharedAuthoring(unittest.TestCase):
 
     def test_cli_opt_in_preserves_errors_warnings_and_original_bytes(self):
         import jsonschema
-        row_schema = json.loads((ROOT / "tests/fixtures/gate-result.schema.json").read_text())
+        row_schema = json.loads((ROOT / "tests/fixtures/gate-envelope.schema.json").read_text())
         cases = [(["Read"], "Use mcp__fixture__read.", "FAIL", 1),
                  (["mcp__fixture__read"], "Ordinary prose.", "ADVISORY", 0),
                  (["mcp__fixture__read"], "Use mcp__fixture__read.", "PASS", 0)]

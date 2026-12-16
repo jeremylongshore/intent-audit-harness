@@ -18,7 +18,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCAN="$ROOT/scripts/scan.py"
-GR_SCHEMA="$ROOT/tests/fixtures/gate-result.schema.json"
+GR_SCHEMA="$ROOT/tests/fixtures/gate-envelope.schema.json"
 FIX="$ROOT/tests/fixtures/scan"
 
 PASS=0

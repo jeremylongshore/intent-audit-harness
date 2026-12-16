@@ -25,7 +25,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 CONFORM="$ROOT/scripts/conform.py"
-GR_SCHEMA="$ROOT/tests/fixtures/gate-result.schema.json"
+GR_SCHEMA="$ROOT/tests/fixtures/gate-envelope.schema.json"
 FIX="$ROOT/tests/fixtures/conform"
 SKILL_SCHEMA="$ROOT/schemas/conform/v1/skillmd-frontmatter.schema.json"
 

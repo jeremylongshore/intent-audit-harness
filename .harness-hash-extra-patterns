@@ -45,6 +45,7 @@ ci/requirements.txt
 ci/measurement-requirements.txt
 ci/typescript-provider/*.json
 tests/fixtures/gate-result*.schema.json
+tests/fixtures/gate-envelope.schema.json
 
 # Shared lint configs (iep-shared-lint-configs / bd_000-projects-e3ey). These
 # are policy the five IEP repos vendor (.audit-harness/configs/) and `extends`

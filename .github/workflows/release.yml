@@ -216,6 +216,10 @@ jobs:
 
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          # Explicit, so the signing binary changes only by review. v3.1.5 is the
+          # installer's own default, so this keeps what the job already runs.
+          cosign-release: v3.1.5
 
       # CI-only locked kernel install; published runtime dependencies stay empty.
       # Keep this exact pin aligned with the sibling IEP consumers and the

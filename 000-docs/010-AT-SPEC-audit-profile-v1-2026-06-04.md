@@ -13,7 +13,7 @@ Projection-SHA256: 497b15a6159818dfa9fd6312c7b018e95432286f0c8d8a482148f0ccbe0da
 **Status:** ACCEPTED — `audit-profile/v1` is a live contract. The schema (`schemas/audit-profile/v1.schema.json` + `registry.v1.json`) ships in the published package and the `classify` verb that emits it is live in the CLI (audit-harness 1.2.x).
 **Authority:** PP-PLAN-040 (`intent-eval-lab/000-docs/040-PP-PLAN-audit-trio-comprehensive-2026-06-04.md`) §§ 3.3, 4.4, 5, 7 Phase 0
 **Artifacts:** `schemas/audit-profile/v1.schema.json` + fixtures under `tests/fixtures/audit-profile/`
-**Relationship:** mirrors `tests/fixtures/gate-result.schema.json` (`gate-result/v1`) conventions so the two predicates compose in one Evidence Bundle.
+**Relationship:** mirrors `tests/fixtures/gate-envelope.schema.json` (`gate-result/v1`) conventions so the two predicates compose in one Evidence Bundle.
 
 | Beads  | `bd_000-projects-pu35.4`, `bd_000-projects-aon3` (`RC-IAH`) |
 | ------ | ----------------------------------------------------------- |
