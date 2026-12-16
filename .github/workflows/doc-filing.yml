@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   doc-filing:
-    uses: intent-solutions-io/intent-eval-platform/.github/workflows/doc-filing-reusable.yml@5196b4ab0d59e0f1c10b67786c3b853cf3273e0c
+    uses: intent-solutions-io/intent-eval-platform/.github/workflows/doc-filing-reusable.yml@5196b4ab0d59e0f1c10b67786c3b853cf3273e0c # reviewed umbrella snapshot (scanner v4.6)
     with:
       scanner_ref: 5196b4ab0d59e0f1c10b67786c3b853cf3273e0c
       repo: intent-audit-harness
