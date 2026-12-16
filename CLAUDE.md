@@ -15,10 +15,13 @@ The canonical implementation of the test-enforcement scripts used by the `audit-
 5. **The harness tests itself.** Run `bash scripts/escape-scan.sh --staged` on any proposed diff before committing.
 
 6. **Kernel validation is exact and current.** The CI-only evidence emitter
-   installs `@intentsolutions/core@0.11.1` in the release workflow; the
-   published harness remains zero-runtime-dependency. `kernel-shadow-check`
-   treats a dependency range that cannot resolve to that canonical surface as
-   the same compatibility risk as a local contract re-declaration.
+   installs the exact `@intentsolutions/core` version pinned in `ci/package.json`
+   (0.12.1 as of 2026-12-12) from the committed lock with
+   `npm ci --ignore-scripts --prefix ci`, in both `ci.yml` and the release
+   workflow; the published harness remains zero-runtime-dependency.
+   `kernel-shadow-check` treats a dependency range that cannot resolve to that
+   canonical surface as the same compatibility risk as a local contract
+   re-declaration.
 
 ## Read-only brain: `classify` + `conform` (PP-PLAN-040)
 
@@ -45,7 +48,7 @@ This repo is the **deterministic-gates layer** of the Intent Eval Platform's fiv
 - **5 Phase A.0 chores closed:** `AH-1a` (`bd init`), `AH-1b` (issue templates), `AH-1d` (Plane sub-stream + label), and parts of the structural setup
 - **First CI workflow ever in this repo:** `.github/workflows/ci.yml` — 3-Node-version matrix, audit-harness self-check, shellcheck, Python compile-check (per `AH-1c`)
 - **Issue templates:** `.github/ISSUE_TEMPLATE/{bug_report,feature_request,config}.md` — author-side templates that require repro command + version info upfront
-- **Evidence Bundle envelope design notes** at `000-docs/001-DR-DESIGN-evidence-bundle-envelope-design-notes.md` — Phase A deliverable for `AH-4`. Field-by-field design (required + optional + recommended `metadata` sub-fields), versioning rules, open questions for Phase B. The canonical schema lives upstream in `intent-eval-lab`; this doc is the audit-harness side of the design conversation.
+- **Evidence Bundle envelope design notes** at `000-docs/001-DR-DESIGN-evidence-bundle-envelope-design-notes.md` — Phase A deliverable for `AH-4`. Field-by-field design (required + optional + recommended `metadata` sub-fields), versioning rules, open questions for Phase B. When it was written the canonical schema lived upstream in `intent-eval-lab`; it has since moved to `@intentsolutions/core` (see above). This doc is the audit-harness side of the design conversation.
 
 ### Phase B work (bandwidth-gated, not customer-signal-gated)
 
@@ -122,15 +125,23 @@ git push --follow-tags        # tag push triggers .github/workflows/release.yml
 
 The required CI checks are the only merge gate. Never block a merge waiting for an AI review.
 
-- **MiniMax** (`.github/workflows/minimax-review.yml`) is **switched off** by the owner
-  (repo variable `ENABLE_MINIMAX_REVIEW=false`, 2026-12-09). The workflow stays in place.
-  Setting the variable back to `true` re-enables it. When it is on, it posts two sticky
-  advisory comments (**MiniMax Review** and **MiniMax Adversarial Review**). It builds its
-  prompt from the **base branch's** `.greptile/rules.md` + `.greptile/config.json`, so
-  review focus is edited there, never in the workflow.
-- **Greptile**: the `.greptile/` config doubles as MiniMax's rule source. The Greptile
-  App itself is not observed reviewing; read its review if one appears.
+- **Merging** goes through the estate merge guard:
+  `safe-merge jeremylongshore/intent-audit-harness <PR> --squash`. It refuses unless every
+  required check passed on the exact head commit (`--dry-run` shows why). Do not run
+  `gh pr merge` directly.
+- **MiniMax code review is retired** (owner decision, 2026-12-10). Its workflow,
+  `.github/workflows/minimax-review.yml`, was deleted from this repo in #284. Do not
+  re-add a MiniMax review lane or wait for MiniMax comments without a new owner decision.
+  The repo variable `ENABLE_MINIMAX_REVIEW=false` is a leftover with nothing reading it.
+- **Greptile**: `.greptile/` (`config.json`, `rules.md`, `files.json`) is kept so the
+  Greptile App has this repo's invariants if it reviews. It is advisory and is not
+  observed reviewing; read its review if one appears.
 - **Gemini Code Assist** is sunset. `.gemini/` configs are kept but inert.
+- **Hash-pinned CI files.** `.harness-hash` pins every workflow, the dogfood composite
+  action and the CI requirement locks. A Dependabot update to any of them fails
+  `harness-hash --verify` until a reviewed change re-pins with
+  `bash scripts/harness-hash.sh --init`, so batch such updates into one change with
+  one re-pin.
 
 ## Canonical Beads workspace
 
