@@ -6,6 +6,18 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-16
+
+A corrective release. It closes a fail-open in `escape-scan` on large diffs and
+adds one advisory subcommand. No command, flag, output stream or documented exit
+code changes. The Python distribution remains frozen at 1.4.0.
+
+**Check before upgrading:** a diff larger than a pipe buffer (about 64 KB on
+Linux) that contains a test-weakening pattern scanned clean (exit 0) on every
+earlier version. It now returns CHALLENGE (exit 1) or REFUSE (exit 2), as
+`SEMVER.md` has always documented. A pipeline that passed only because of the
+defect will stop there.
+
 ### Added
 
 - **`signing-pins` subcommand — signing supply-chain pins.** The read-only,
@@ -17,6 +29,17 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   as unverifiable rather than passed. Advisory by default; `--strict` is
   fail-closed. Also available from the vendored `scripts/audit-harness`
   wrapper. No runtime dependency is added.
+
+### Fixed
+
+- **`escape-scan` no longer drops findings on large diffs.** Each pattern check
+  piped the diff into `grep -q`, which exits at its first match. With more than
+  a pipe buffer of input left unwritten, the writer died of SIGPIPE, `pipefail`
+  failed the pipeline, and the check read that as no match. A large diff with a
+  skip marker, a weakened threshold or an architecture-rule bypass scanned
+  clean. `pipefail` is now off for those checks only. Detection patterns,
+  severities and exit codes are unchanged; the fix also ships in the Rust
+  wrapper's bundled copy.
 
 ## [3.0.0] - 2026-12-06
 
@@ -780,7 +803,9 @@ Initial release. Extracted from the `audit-tests` Claude Code skill v7.0.0 to en
 - **`audit-harness gherkin-lint`** — advisory Gherkin quality check.
 - **`audit-harness crap`** — CRAP (Complexity × Coverage) scorer for Python, JS/TS, Go, Rust.
 
-[Unreleased]: https://github.com/jeremylongshore/intent-audit-harness/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/jeremylongshore/intent-audit-harness/compare/v3.1.0...HEAD
+[3.1.0]: https://github.com/jeremylongshore/intent-audit-harness/compare/v3.0.0...v3.1.0
+[3.0.0]: https://github.com/jeremylongshore/intent-audit-harness/compare/v2.0.0...v3.0.0
 [2.0.0]: https://github.com/jeremylongshore/intent-audit-harness/compare/v1.5.1...v2.0.0
 [1.5.1]: https://github.com/jeremylongshore/intent-audit-harness/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/jeremylongshore/intent-audit-harness/compare/v1.4.0...v1.5.0

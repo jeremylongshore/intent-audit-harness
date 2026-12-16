@@ -135,7 +135,8 @@ If you are an adopter pinning `@intentsolutions/audit-harness@^0.x.y`:
 | (unreleased) | 2026-06 | new `migration-notes` subcommand (adopter-facing migration-notes generator, iah-E05d) — read-only, stdlib, emits Markdown or a `migration-notes/v1` envelope from this file + `CHANGELOG.md`. Additive. |
 | 1.5.0 | 2026-10 | `report-lineage` emits the kernel-valid `audit-harness:ci:report-lineage` row identity plus selected Grader, deterministic Run-count, report-schema, and sample-balance metadata for exact-byte promotion binding. Additive metadata; corrects the pre-release two-segment placeholder before downstream adoption. |
 | 1.5.0 | 2026-10 | `conform --tier` (`floor` or `marketplace`; default `floor`, verdicts unchanged) adds opt-in validation of SKILL.md against the pinned kernel `authoring/v1` skill-frontmatter contract; rows gain optional `metadata.tier` / `metadata.kernel`. The `install.sh` vendored wrapper gains `classify` and `conform`, and the installer honours `AUDIT_HARNESS_TARBALL_URL`. Additive minor. |
-| (unreleased) | 2026-12 | new `signing-pins` subcommand — read-only, stdlib, emits a `gate-result/v1` row refusing unpinned signing actions and an inexact `cosign-release`. Additive. |
+| 3.1.0 | 2026-12 | new `signing-pins` subcommand — read-only, stdlib, emits a `gate-result/v1` row refusing unpinned signing actions and an inexact `cosign-release`. Additive. |
+| 3.1.0 | 2026-12 | `escape-scan` defect fix: a diff larger than a pipe buffer no longer scans clean when it contains a listed pattern. Exit codes return to the documented contract (1 CHALLENGE, 2 REFUSE); no code, flag or stream is redefined. |
 
 Future minor bumps add new gates, new flags, new optional fields in JSON metadata. Future major
 bumps will be rare; we will hold a major-bump as a last resort.
