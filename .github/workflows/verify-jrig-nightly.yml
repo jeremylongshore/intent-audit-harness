@@ -77,7 +77,7 @@ jobs:
 
       - name: Authenticate signed rows and evaluate the audit-tests decision
         id: gate
-        uses: jeremylongshore/intent-rollout-gate@cd711f9096781655166f9867dc83784063758ca5 # v1.0.0
+        uses: jeremylongshore/intent-rollout-gate@e906c098c688a630400abd3c06ae294f5ef65be1 # v1.1.0
         with:
           bundle-path: audit-tests.signed.json
           verification-policy-json: >-
