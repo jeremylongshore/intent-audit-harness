@@ -6,5 +6,6 @@
   ],
   "forbid_decisions": ["fail", "error"],
   "advisory_blocks": false,
-  "allow_unknown_gates": true
+  "allow_unknown_gates": true,
+  "require_evaluated_dimensions": true
 }

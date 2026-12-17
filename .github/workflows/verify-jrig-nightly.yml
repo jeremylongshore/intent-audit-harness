@@ -75,9 +75,14 @@ jobs:
           cmp "$payload" envelope-array.json
           cp "$signed" audit-tests.signed.json
 
+      # Not revision-bound: the row's commit_sha names the evaluated skill-source
+      # commit that the producer pins in its own roster, not the producer run's
+      # head_sha, and no protected configuration here records that revision. The
+      # producer revision is bound instead by the provenance receipt above and by
+      # the Fulcio source-commit check below.
       - name: Authenticate signed rows and evaluate the audit-tests decision
         id: gate
-        uses: jeremylongshore/intent-rollout-gate@e906c098c688a630400abd3c06ae294f5ef65be1 # v1.1.0
+        uses: jeremylongshore/intent-rollout-gate@a04758ecbabf19d345193dfb83986c641f53c102 # v1.2.0
         with:
           bundle-path: audit-tests.signed.json
           verification-policy-json: >-

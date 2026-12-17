@@ -2,6 +2,12 @@ name: Rollout Gate Dogfood
 
 # CI-only signing. The live escape-scan row and representative fixture rows share
 # an ephemeral job key. External producer verification uses verify-jrig-nightly.yml.
+#
+# Revision binding: only a bundle whose every row was produced in this run for the
+# checked-out commit is bound to github.sha. The three-row release bundle mixes the
+# live row with committed fixtures that carry a fixed commit_sha, so it is not bound;
+# the live escape-scan row is bound on its own, and the fixture job proves that the
+# released Action blocks a validly signed row for another commit.
 on:
   push:
     branches: [main]
@@ -35,31 +41,54 @@ jobs:
             | if length == 3 then . else error("expected one live and two fixture rows") end
           ' tests/dogfood/bundle.json > evidence/dogfood.json
 
-      - name: Sign the three statements with an ephemeral CI key
+      - name: Sign the three statements and the live statement with an ephemeral CI key
         id: signer
-        run: node .fixture-gate/scripts/sign-local-evidence.mjs --out-dir .signed-dogfood evidence/dogfood.json
+        run: |
+          node .fixture-gate/scripts/sign-local-evidence.mjs --out-dir .signed-dogfood \
+            evidence/dogfood.json evidence/live.json
 
       - name: Authenticate the dogfood evidence and enforce the release policy
         id: gate
-        uses: jeremylongshore/intent-rollout-gate@e906c098c688a630400abd3c06ae294f5ef65be1 # v1.1.0
+        uses: jeremylongshore/intent-rollout-gate@a04758ecbabf19d345193dfb83986c641f53c102 # v1.2.0
         with:
           bundle-path: .signed-dogfood/dogfood.signed.json
           verification-policy-json: ${{ steps.signer.outputs.verification-policy }}
           policy-path: tests/dogfood/policy.json
           fail-on-block: 'true'
 
-      - name: Record the authenticated decision
+      # Every row in live.json was emitted above from the checked-out commit, so this
+      # decision is bound to github.sha and refuses a missing expected revision.
+      - name: Bind the live escape-scan statement to the checked-out commit
+        id: bound
+        uses: jeremylongshore/intent-rollout-gate@a04758ecbabf19d345193dfb83986c641f53c102 # v1.2.0
+        with:
+          bundle-path: .signed-dogfood/live.signed.json
+          verification-policy-json: ${{ steps.signer.outputs.verification-policy }}
+          policy-json: >-
+            {"required_gates":["audit-harness:ci:escape-scan"],"forbid_decisions":["fail","error"],"advisory_blocks":false,"allow_unknown_gates":false,"require_evaluated_dimensions":true}
+          expected-commit-sha: ${{ github.sha }}
+          require-revision-binding: 'true'
+          fail-on-block: 'true'
+
+      - name: Record the authenticated decisions
         if: always()
         env:
           STATUS: ${{ steps.gate.outputs.verification-status }}
           DECISION: ${{ steps.gate.outputs.decision }}
           REASONS: ${{ steps.gate.outputs.reasons }}
+          BOUND_STATUS: ${{ steps.bound.outputs.verification-status }}
+          BOUND_DECISION: ${{ steps.bound.outputs.decision }}
+          BOUND_REASONS: ${{ steps.bound.outputs.reasons }}
         run: |
           set -euo pipefail
           printf '### Audit Harness rollout dogfood\n\nAuthentication: %s\nDecision: %s\nReasons: %s\n' \
             "$STATUS" "$DECISION" "$REASONS" >> "$GITHUB_STEP_SUMMARY"
+          printf '\nLive row bound to %s\nAuthentication: %s\nDecision: %s\nReasons: %s\n' \
+            "$GITHUB_SHA" "$BOUND_STATUS" "$BOUND_DECISION" "$BOUND_REASONS" >> "$GITHUB_STEP_SUMMARY"
           test "$STATUS/$DECISION" = 'verified/allow'
           test "$REASONS" = '[]'
+          test "$BOUND_STATUS/$BOUND_DECISION" = 'verified/allow'
+          test "$BOUND_REASONS" = '[]'
 
   signed-fixture:
     name: Signed rollout fixture qualification
@@ -77,8 +106,15 @@ jobs:
           set -euo pipefail
           jq '.[0].predicate.gate_decision = "fail" | .[0].predicate.gate_reasons = ["fixture failure"]' \
             tests/dogfood/bundle.json > "$RUNNER_TEMP/blocked.json"
+          # Dimension controls: the same required passing escape-scan row with no
+          # evaluated coverage dimension, and with exactly one.
+          jq '.[0].predicate.coverage = {"dimensions_evaluated": [], "dimensions_skipped": []}' \
+            tests/dogfood/bundle.json > "$RUNNER_TEMP/no-dimension.json"
+          jq '.[0].predicate.coverage = {"dimensions_evaluated": ["escape-scan"], "dimensions_skipped": []}' \
+            tests/dogfood/bundle.json > "$RUNNER_TEMP/one-dimension.json"
           node .fixture-gate/scripts/sign-local-evidence.mjs --out-dir .signed-dogfood \
-            tests/dogfood/bundle.json "$RUNNER_TEMP/blocked.json"
+            tests/dogfood/bundle.json "$RUNNER_TEMP/blocked.json" \
+            "$RUNNER_TEMP/no-dimension.json" "$RUNNER_TEMP/one-dimension.json"
 
       - name: Verify passing rows
         id: passing
@@ -96,6 +132,59 @@ jobs:
           bundle-path: .signed-dogfood/blocked.signed.json
           policy-path: tests/dogfood/policy.json
           verification-policy-json: ${{ steps.signer.outputs.verification-policy }}
+          fail-on-block: 'false'
+
+      - name: Evaluate a required pass that evaluated no coverage dimension
+        id: no_dimension
+        uses: ./.fixture-gate
+        with:
+          bundle-path: .signed-dogfood/no-dimension.signed.json
+          policy-path: tests/dogfood/policy.json
+          verification-policy-json: ${{ steps.signer.outputs.verification-policy }}
+          fail-on-block: 'false'
+
+      - name: Evaluate the same pass with one evaluated coverage dimension
+        id: one_dimension
+        uses: ./.fixture-gate
+        with:
+          bundle-path: .signed-dogfood/one-dimension.signed.json
+          policy-path: tests/dogfood/policy.json
+          verification-policy-json: ${{ steps.signer.outputs.verification-policy }}
+          fail-on-block: 'false'
+
+      # Revision controls. The fixture rows are validly signed and carry the fixed
+      # commit_sha below, never this run's commit, so they stand in for stale evidence.
+      - name: Bind validly signed fixture rows to this run's commit
+        id: other_commit
+        uses: ./.fixture-gate
+        with:
+          bundle-path: .signed-dogfood/bundle.signed.json
+          policy-path: tests/dogfood/policy.json
+          verification-policy-json: ${{ steps.signer.outputs.verification-policy }}
+          expected-commit-sha: ${{ github.sha }}
+          require-revision-binding: 'true'
+          fail-on-block: 'false'
+
+      - name: Bind the same rows to the commit they name
+        id: matching_commit
+        uses: ./.fixture-gate
+        with:
+          bundle-path: .signed-dogfood/bundle.signed.json
+          policy-path: tests/dogfood/policy.json
+          verification-policy-json: ${{ steps.signer.outputs.verification-policy }}
+          expected-commit-sha: cccccccccccccccccccccccccccccccccccccccc
+          require-revision-binding: 'true'
+          fail-on-block: 'false'
+
+      - name: Require a binding with no expected commit
+        id: missing_commit
+        uses: ./.fixture-gate
+        with:
+          bundle-path: .signed-dogfood/bundle.signed.json
+          policy-path: tests/dogfood/policy.json
+          verification-policy-json: ${{ steps.signer.outputs.verification-policy }}
+          expected-commit-sha: ''
+          require-revision-binding: 'true'
           fail-on-block: 'false'
 
       - name: Require rejection of the unsigned fixture
@@ -117,6 +206,21 @@ jobs:
           BLOCK_REASONS: ${{ steps.blocked.outputs.reasons }}
           UNSIGNED_AUTH: ${{ steps.unsigned.outputs.verification-status }}
           UNSIGNED_DECISION: ${{ steps.unsigned.outputs.decision }}
+          NODIM_AUTH: ${{ steps.no_dimension.outputs.verification-status }}
+          NODIM_DECISION: ${{ steps.no_dimension.outputs.decision }}
+          NODIM_REASONS: ${{ steps.no_dimension.outputs.reasons }}
+          ONEDIM_AUTH: ${{ steps.one_dimension.outputs.verification-status }}
+          ONEDIM_DECISION: ${{ steps.one_dimension.outputs.decision }}
+          ONEDIM_REASONS: ${{ steps.one_dimension.outputs.reasons }}
+          OTHER_AUTH: ${{ steps.other_commit.outputs.verification-status }}
+          OTHER_DECISION: ${{ steps.other_commit.outputs.decision }}
+          OTHER_REASONS: ${{ steps.other_commit.outputs.reasons }}
+          MATCH_AUTH: ${{ steps.matching_commit.outputs.verification-status }}
+          MATCH_DECISION: ${{ steps.matching_commit.outputs.decision }}
+          MATCH_REASONS: ${{ steps.matching_commit.outputs.reasons }}
+          MISSING_AUTH: ${{ steps.missing_commit.outputs.verification-status }}
+          MISSING_DECISION: ${{ steps.missing_commit.outputs.decision }}
+          MISSING_REASONS: ${{ steps.missing_commit.outputs.reasons }}
         run: |
           set -euo pipefail
           test "$PASS_AUTH/$PASS_DECISION" = "verified/allow"
@@ -124,3 +228,13 @@ jobs:
           test "$BLOCK_AUTH/$BLOCK_DECISION" = "verified/block"
           jq -e 'any(.[]; contains("audit-harness:ci:escape-scan"))' <<< "$BLOCK_REASONS"
           test "$UNSIGNED_AUTH/$UNSIGNED_DECISION" = "failed/block"
+          test "$NODIM_AUTH/$NODIM_DECISION" = "verified/block"
+          jq -e 'length == 1 and (.[0] | contains("audit-harness:ci:escape-scan") and contains("without evaluating any coverage dimension"))' <<< "$NODIM_REASONS"
+          test "$ONEDIM_AUTH/$ONEDIM_DECISION" = "verified/allow"
+          test "$ONEDIM_REASONS" = '[]'
+          test "$OTHER_AUTH/$OTHER_DECISION" = "verified/block"
+          jq -e --arg sha "$GITHUB_SHA" 'length == 3 and all(.[]; contains("not the expected release commit " + $sha))' <<< "$OTHER_REASONS"
+          test "$MATCH_AUTH/$MATCH_DECISION" = "verified/allow"
+          test "$MATCH_REASONS" = '[]'
+          test "$MISSING_AUTH/$MISSING_DECISION" = "verified/block"
+          jq -e 'any(.[]; contains("required by require-revision-binding"))' <<< "$MISSING_REASONS"
