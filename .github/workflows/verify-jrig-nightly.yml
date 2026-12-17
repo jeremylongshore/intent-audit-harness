@@ -82,13 +82,13 @@ jobs:
       # the Fulcio source-commit check below.
       - name: Authenticate signed rows and evaluate the audit-tests decision
         id: gate
-        uses: jeremylongshore/intent-rollout-gate@a04758ecbabf19d345193dfb83986c641f53c102 # v1.2.0
+        uses: jeremylongshore/intent-rollout-gate@4a37d448ba30b02ac68b23032131df11c399cbb8 # v1.3.0
         with:
           bundle-path: audit-tests.signed.json
           verification-policy-json: >-
             {"kind":"oidc","issuer":"https://token.actions.githubusercontent.com","identity":"https://github.com/jeremylongshore/j-rig-skill-binary-eval/.github/workflows/nightly-skill-evals.yml@refs/heads/main"}
           policy-json: >-
-            {"required_gates":["jrig:ci:audit-tests"],"forbid_decisions":["fail","error"],"advisory_blocks":true,"allow_unknown_gates":false}
+            {"required_gates":["jrig:ci:audit-tests"],"forbid_decisions":["fail","error"],"advisory_blocks":true,"allow_unknown_gates":false,"require_evaluated_dimensions":true}
           fail-on-block: 'true'
 
       - name: Bind the verified Fulcio leaf to the producer run

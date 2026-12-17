@@ -49,7 +49,7 @@ jobs:
 
       - name: Authenticate the dogfood evidence and enforce the release policy
         id: gate
-        uses: jeremylongshore/intent-rollout-gate@a04758ecbabf19d345193dfb83986c641f53c102 # v1.2.0
+        uses: jeremylongshore/intent-rollout-gate@4a37d448ba30b02ac68b23032131df11c399cbb8 # v1.3.0
         with:
           bundle-path: .signed-dogfood/dogfood.signed.json
           verification-policy-json: ${{ steps.signer.outputs.verification-policy }}
@@ -60,7 +60,7 @@ jobs:
       # decision is bound to github.sha and refuses a missing expected revision.
       - name: Bind the live escape-scan statement to the checked-out commit
         id: bound
-        uses: jeremylongshore/intent-rollout-gate@a04758ecbabf19d345193dfb83986c641f53c102 # v1.2.0
+        uses: jeremylongshore/intent-rollout-gate@4a37d448ba30b02ac68b23032131df11c399cbb8 # v1.3.0
         with:
           bundle-path: .signed-dogfood/live.signed.json
           verification-policy-json: ${{ steps.signer.outputs.verification-policy }}

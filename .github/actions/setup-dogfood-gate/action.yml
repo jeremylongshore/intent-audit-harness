@@ -7,7 +7,7 @@ runs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         repository: jeremylongshore/intent-rollout-gate
-        ref: a04758ecbabf19d345193dfb83986c641f53c102 # v1.2.0
+        ref: 4a37d448ba30b02ac68b23032131df11c399cbb8 # v1.3.0
         path: .fixture-gate
         persist-credentials: false
 
