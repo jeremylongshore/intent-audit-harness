@@ -1,12 +1,26 @@
 name: Verify J-Rig nightly audit-tests evidence
 
 on:
+  # Weekly, so the check cannot silently stop: with no eligible producer run
+  # inside the artifact retention window the job fails instead of passing.
+  schedule:
+    - cron: "17 6 * * 1" # Mondays 06:17 UTC
   workflow_dispatch:
     inputs:
       run_id:
-        description: Successful J-Rig nightly migration trial run ID
+        description: >-
+          Successful J-Rig nightly migration trial run ID. Empty = verify the
+          newest eligible run inside max_age_days (what the schedule does).
         type: string
-        required: true
+        required: false
+        default: ""
+      max_age_days:
+        description: >-
+          Discovery window in days when run_id is empty. 0 forces the
+          no-eligible-run failure path (used to prove the alarm fires).
+        type: string
+        required: false
+        default: "14"
 
 permissions:
   actions: read
@@ -22,10 +36,49 @@ jobs:
         with:
           persist-credentials: false
 
+      # The producer keeps signed rows and raw roster outputs for 14 days, so a
+      # verifier with no eligible run must fail loudly rather than pass on nothing.
+      - name: Resolve the producer run to verify
+        id: producer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_RUN_ID: ${{ inputs.run_id || '' }}
+          MAX_AGE_DAYS: ${{ inputs.max_age_days || '14' }}
+          PRODUCER: jeremylongshore/j-rig-skill-binary-eval
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$INPUT_RUN_ID" ]]; then
+            [[ "$INPUT_RUN_ID" =~ ^[1-9][0-9]*$ ]] || { echo "::error::run_id must be a positive integer"; exit 1; }
+            echo "run_id=$INPUT_RUN_ID" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [[ "$MAX_AGE_DAYS" =~ ^[0-9]+$ ]] || { echo "::error::max_age_days must be a non-negative integer"; exit 1; }
+          cutoff=$(date -u -d "-${MAX_AGE_DAYS} days" +%Y-%m-%dT%H:%M:%SZ)
+          gh api "repos/$PRODUCER/actions/workflows/nightly-skill-evals.yml/runs?branch=main&event=workflow_dispatch&status=success&per_page=100" > runs.json
+          jq -r --arg cutoff "$cutoff" --arg repo "$PRODUCER" '
+            .workflow_runs[]
+            | select(.head_repository.full_name == $repo and .head_branch == "main" and .created_at >= $cutoff)
+            | [.id, .head_sha, .run_attempt] | map(tostring) | join(" ")
+          ' runs.json > candidates.txt
+          while read -r id sha attempt; do
+            gh api "repos/$PRODUCER/actions/runs/$id/artifacts?per_page=100" > artifacts.json
+            if jq -e --arg signed "rollout-signed-rows-$sha-$id-$attempt" '
+              [.artifacts[] | select(.expired == false) | .name] as $names |
+              ($names | index($signed)) != null and ($names | index("roster-outputs")) != null
+            ' artifacts.json > /dev/null; then
+              echo "Verifying producer run $id (attempt $attempt, $sha)"
+              echo "run_id=$id" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done < candidates.txt
+          echo "::error::No successful J-Rig dispatch run with unexpired signed rows since $cutoff. Dispatch nightly-skill-evals.yml with emit_verified_rows=true, then re-run this check."
+          exit 1
+
       - name: Select audit-tests evidence from the specified producer run
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.run_id }}
+          RUN_ID: ${{ steps.producer.outputs.run_id }}
           PRODUCER: jeremylongshore/j-rig-skill-binary-eval
         shell: bash
         run: |
@@ -132,7 +185,7 @@ jobs:
       - name: Require the reviewed execution profile and baseline
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.run_id }}
+          RUN_ID: ${{ steps.producer.outputs.run_id }}
         run: |
           gh run download "$RUN_ID" --repo jeremylongshore/j-rig-skill-binary-eval --name roster-outputs --dir raw
           python3 ci/verify-jrig-profile.py audit-tests.signed.json raw/audit-tests.statements.json
