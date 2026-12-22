@@ -9,7 +9,7 @@ on:
     inputs:
       run_id:
         description: >-
-          Successful J-Rig nightly migration trial run ID. Empty = verify the
+          Successful J-Rig nightly run ID that published signed rows. Empty = verify the
           newest eligible run inside max_age_days (what the schedule does).
         type: string
         required: false
@@ -55,10 +55,14 @@ jobs:
           fi
           [[ "$MAX_AGE_DAYS" =~ ^[0-9]+$ ]] || { echo "::error::max_age_days must be a non-negative integer"; exit 1; }
           cutoff=$(date -u -d "-${MAX_AGE_DAYS} days" +%Y-%m-%dT%H:%M:%SZ)
-          gh api "repos/$PRODUCER/actions/workflows/nightly-skill-evals.yml/runs?branch=main&event=workflow_dispatch&status=success&per_page=100" > runs.json
+          # The producer publishes signed rows on a dispatch request and on its
+          # scheduled Sunday run; other scheduled runs have no signed-row artifact
+          # and are skipped by the artifact test below.
+          gh api "repos/$PRODUCER/actions/workflows/nightly-skill-evals.yml/runs?branch=main&status=success&per_page=100" > runs.json
           jq -r --arg cutoff "$cutoff" --arg repo "$PRODUCER" '
             .workflow_runs[]
             | select(.head_repository.full_name == $repo and .head_branch == "main" and .created_at >= $cutoff)
+            | select(.event == "workflow_dispatch" or .event == "schedule")
             | [.id, .head_sha, .run_attempt] | map(tostring) | join(" ")
           ' runs.json > candidates.txt
           while read -r id sha attempt; do
@@ -72,7 +76,7 @@ jobs:
               exit 0
             fi
           done < candidates.txt
-          echo "::error::No successful J-Rig dispatch run with unexpired signed rows since $cutoff. Dispatch nightly-skill-evals.yml with emit_verified_rows=true, then re-run this check."
+          echo "::error::No successful J-Rig nightly run with unexpired signed rows since $cutoff. Dispatch nightly-skill-evals.yml with emit_verified_rows=true, then re-run this check."
           exit 1
 
       - name: Select audit-tests evidence from the specified producer run
@@ -87,7 +91,7 @@ jobs:
           gh api "repos/$PRODUCER/actions/runs/$RUN_ID" > run.json
           jq -e --arg repo "$PRODUCER" '
             .head_repository.full_name == $repo and .head_branch == "main" and
-            .event == "workflow_dispatch" and .conclusion == "success" and
+            (.event == "workflow_dispatch" or .event == "schedule") and .conclusion == "success" and
             .path == ".github/workflows/nightly-skill-evals.yml"
           ' run.json > /dev/null
           sha=$(jq -er .head_sha run.json)
