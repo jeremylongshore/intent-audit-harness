@@ -63,6 +63,10 @@ jobs:
         run: |
           python3 ci/check-supply-chain.py
           python3 tests/supply-chain/test_policy.py
+      # The weekly J-Rig verifier must never pass on an older producer run when
+      # the newest signing attempt failed; these tests run its shipped shell step.
+      - name: Verify the J-Rig nightly verifier's producer-run selection
+        run: python3 tests/verify-jrig/test_resolver.py
 
   python-self-measurement:
     name: Python self-measurement (advisory, non-blocking)

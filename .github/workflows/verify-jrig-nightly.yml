@@ -1,8 +1,9 @@
 name: Verify J-Rig nightly audit-tests evidence
 
 on:
-  # Weekly, so the check cannot silently stop: with no eligible producer run
-  # inside the artifact retention window the job fails instead of passing.
+  # Weekly, so the check cannot silently stop. The scheduled check accepts only
+  # signed rows published since the previous weekly check (7 days), and never an
+  # older run in place of a newer signing attempt that failed.
   schedule:
     - cron: "17 6 * * 1" # Mondays 06:17 UTC
   workflow_dispatch:
@@ -16,8 +17,8 @@ on:
         default: ""
       max_age_days:
         description: >-
-          Discovery window in days when run_id is empty. 0 forces the
-          no-eligible-run failure path (used to prove the alarm fires).
+          Discovery window in days when run_id is empty (the schedule uses 7).
+          0 forces the no-eligible-run failure path (used to prove the alarm fires).
         type: string
         required: false
         default: "14"
@@ -36,14 +37,21 @@ jobs:
         with:
           persist-credentials: false
 
-      # The producer keeps signed rows and raw roster outputs for 14 days, so a
-      # verifier with no eligible run must fail loudly rather than pass on nothing.
+      # A verifier with no eligible run must fail loudly rather than pass on
+      # nothing, and must not pass on old evidence either. Two rules:
+      #   1. Freshness. A schedule event has no inputs, so its window is 7 days:
+      #      the rows must postdate the previous weekly check. A missed or failed
+      #      Sunday run therefore fails the next Monday, not the one after.
+      #   2. No fallback past a failed attempt. Runs are walked newest first, of
+      #      any conclusion. The first one that tried to publish signed rows is
+      #      the one that must verify; if it cannot, the check fails instead of
+      #      reaching back to an older run.
       - name: Resolve the producer run to verify
         id: producer
         env:
           GH_TOKEN: ${{ github.token }}
           INPUT_RUN_ID: ${{ inputs.run_id || '' }}
-          MAX_AGE_DAYS: ${{ inputs.max_age_days || '14' }}
+          MAX_AGE_DAYS: ${{ inputs.max_age_days || '7' }}
           PRODUCER: jeremylongshore/j-rig-skill-binary-eval
         shell: bash
         run: |
@@ -55,28 +63,43 @@ jobs:
           fi
           [[ "$MAX_AGE_DAYS" =~ ^[0-9]+$ ]] || { echo "::error::max_age_days must be a non-negative integer"; exit 1; }
           cutoff=$(date -u -d "-${MAX_AGE_DAYS} days" +%Y-%m-%dT%H:%M:%SZ)
+          recover="Dispatch nightly-skill-evals.yml on the producer with emit_verified_rows=true (do not re-run an old producer run: a re-run does not publish signed rows), wait for it to finish, then re-run this check."
           # The producer publishes signed rows on a dispatch request and on its
-          # scheduled Sunday run; other scheduled runs have no signed-row artifact
-          # and are skipped by the artifact test below.
-          gh api "repos/$PRODUCER/actions/workflows/nightly-skill-evals.yml/runs?branch=main&status=success&per_page=100" > runs.json
+          # scheduled Sunday run. Other runs have no signed-row artifact and are
+          # passed over; a run still in progress is not yet evidence.
+          gh api "repos/$PRODUCER/actions/workflows/nightly-skill-evals.yml/runs?branch=main&per_page=100" > runs.json
           jq -r --arg cutoff "$cutoff" --arg repo "$PRODUCER" '
             .workflow_runs[]
             | select(.head_repository.full_name == $repo and .head_branch == "main" and .created_at >= $cutoff)
             | select(.event == "workflow_dispatch" or .event == "schedule")
-            | [.id, .head_sha, .run_attempt] | map(tostring) | join(" ")
+            | select(.status == "completed")
+            | [.id, .head_sha, .run_attempt, .conclusion, .event, .created_at] | map(tostring) | join(" ")
           ' runs.json > candidates.txt
-          while read -r id sha attempt; do
+          while read -r id sha attempt conclusion event created; do
             gh api "repos/$PRODUCER/actions/runs/$id/artifacts?per_page=100" > artifacts.json
-            if jq -e --arg signed "rollout-signed-rows-$sha-$id-$attempt" '
+            if ! jq -e '[.artifacts[].name | select(startswith("rollout-signed-rows-"))] | length > 0' artifacts.json > /dev/null; then
+              continue
+            fi
+            if [[ "$conclusion" == success ]] && jq -e --arg signed "rollout-signed-rows-$sha-$id-$attempt" '
               [.artifacts[] | select(.expired == false) | .name] as $names |
               ($names | index($signed)) != null and ($names | index("roster-outputs")) != null
             ' artifacts.json > /dev/null; then
+              age_days=$(( ( $(date -u +%s) - $(date -u -d "$created" +%s) ) / 86400 ))
               echo "Verifying producer run $id (attempt $attempt, $sha)"
+              {
+                echo "### Producer run verified"
+                echo "- Run: $id (attempt $attempt), event \`$event\`"
+                echo "- Created: $created (${age_days} day(s) before this check)"
+                echo "- Producer commit: \`$sha\`"
+                echo "- Discovery window: $MAX_AGE_DAYS day(s)"
+              } >> "$GITHUB_STEP_SUMMARY"
               echo "run_id=$id" >> "$GITHUB_OUTPUT"
               exit 0
             fi
+            echo "::error::The newest J-Rig nightly run that tried to publish signed rows is run $id ($event, created $created, conclusion $conclusion, attempt $attempt) and it cannot be verified: it did not succeed, or its signed rows for that attempt or its roster outputs are missing or expired. An older run is not accepted in its place. $recover"
+            exit 1
           done < candidates.txt
-          echo "::error::No successful J-Rig nightly run with unexpired signed rows since $cutoff. Dispatch nightly-skill-evals.yml with emit_verified_rows=true, then re-run this check."
+          echo "::error::No J-Rig nightly run has published signed rows since $cutoff. $recover"
           exit 1
 
       - name: Select audit-tests evidence from the specified producer run
@@ -93,7 +116,10 @@ jobs:
             .head_repository.full_name == $repo and .head_branch == "main" and
             (.event == "workflow_dispatch" or .event == "schedule") and .conclusion == "success" and
             .path == ".github/workflows/nightly-skill-evals.yml"
-          ' run.json > /dev/null
+          ' run.json > /dev/null || {
+            echo "::error::Producer run $RUN_ID is not a successful nightly-skill-evals.yml run on the producer's main branch from a dispatch or schedule event."
+            exit 1
+          }
           sha=$(jq -er .head_sha run.json)
           attempt=$(jq -er .run_attempt run.json)
           name="rollout-signed-rows-$sha-$RUN_ID-$attempt"
@@ -104,7 +130,10 @@ jobs:
             .signing_step_outcome == "success" and .repository == $repo and
             .workflow_ref == ($repo + "/.github/workflows/nightly-skill-evals.yml@refs/heads/main") and
             .source_commit == $sha and .run_id == $id and .run_attempt == $attempt
-          ' "$receipt" > /dev/null
+          ' "$receipt" > /dev/null || {
+            echo "::error::Signing fault, not an evaluation result: the signed-row provenance receipt of producer run $RUN_ID is not a complete receipt for that run and attempt (state $(jq -r '.state // "missing"' "$receipt"), signing step $(jq -r '.signing_step_outcome // "missing"' "$receipt")). Dispatch the producer with emit_verified_rows=true; a re-run of this run does not publish signed rows."
+            exit 1
+          }
           matches=()
           for path in evidence/evidence-payload-*.json; do
             [[ "$path" =~ ^evidence/evidence-payload-[0-9]+\.json$ ]] || continue
@@ -182,9 +211,9 @@ jobs:
           TRANSPARENCY: ${{ steps.gate.outputs.verification-transparency }}
           DECISION: ${{ steps.gate.outputs.decision }}
         run: |
-          test "$VERIFIED" = verified
-          test "$TRANSPARENCY" = all-inclusion
-          test "$DECISION" = allow
+          test "$VERIFIED" = verified || { echo "::error::Signing fault: the signature chain was not authenticated (status $VERIFIED)."; exit 1; }
+          test "$TRANSPARENCY" = all-inclusion || { echo "::error::Signing fault: not every row has verified transparency-log inclusion (status $TRANSPARENCY)."; exit 1; }
+          test "$DECISION" = allow || { echo "::error::Evaluation result, not a signing fault: signatures and inclusion verified, but the audit-tests decision is $DECISION."; exit 1; }
 
       - name: Require the reviewed execution profile and baseline
         env:

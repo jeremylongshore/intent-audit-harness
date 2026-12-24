@@ -16,7 +16,7 @@ The canonical implementation of the test-enforcement scripts used by the `audit-
 
 6. **Kernel validation is exact and current.** The CI-only evidence emitter
    installs the exact `@intentsolutions/core` version pinned in `ci/package.json`
-   (0.12.1 as of 2026-12-12) from the committed lock with
+   (0.14.0 as of 2026-12-24) from the committed lock with
    `npm ci --ignore-scripts --prefix ci`, in both `ci.yml` and the release
    workflow; the published harness remains zero-runtime-dependency.
    `kernel-shadow-check` treats a dependency range that cannot resolve to that
