@@ -37,7 +37,7 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: errata-ai/vale-action@518a9136acc6e6668ce7c00d367051e0941e87ff # reviewdog
+      - uses: errata-ai/vale-action@c8d0903ea2284a85b26b152d5527817dab41f796 # reviewdog
         with:
           version: 3.9.1
           files: '["000-docs/", "README.md", "CLAUDE.md", "AGENTS.md"]'
